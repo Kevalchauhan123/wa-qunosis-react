@@ -16,7 +16,7 @@ const RSTATUS = { pending: ['Waiting', 'plain'], sending: ['Sending', 'info'], a
 const pill = (s, map = STATUS) => `<span class="pill ${map[s]?.[1] || 'plain'}">${esc(map[s]?.[0] || s)}</span>`;
 const n = (v) => Number(v || 0).toLocaleString();
 const BASE_FIELDS = [['first_name', 'First name'], ['name', 'Full name'], ['phone', 'Phone number'], ['email', 'Email']];
-const workerBanner = `<div class="banner warn">${icon('alert')}<div><b>The background sender isn't running</b>Scheduled and large campaigns are sent by the worker. Start it on the server with <code>php yii bot/worker</code> (keep it running, e.g. with Supervisor).</div></div>`;
+const workerBanner = `<div class="banner warn">${icon('alert')}<div><b>Sending is paused</b>Scheduled and large campaigns will continue automatically when the background sender is back. If this doesn't clear in a few minutes, contact Qunosis support.</div></div>`;
 
 let alive = false;
 let list = null;

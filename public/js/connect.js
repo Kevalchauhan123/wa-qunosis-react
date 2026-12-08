@@ -33,7 +33,7 @@ function done(conn) {
 
 // opts: { wabaId, label, reconnect } prefill the manual form (used by "Update token")
 export async function openConnect(startTab = 'oauth', opts = {}) {
-  let cfg = { oauthReady: false, missing: ['META_APP_ID', 'META_CONFIG_ID', 'META_APP_SECRET'] };
+  let cfg = { oauthReady: false };
   try { cfg = await api('/api/connect/config'); } catch { /* show as not set up */ }
 
   modal({
@@ -50,9 +50,8 @@ export async function openConnect(startTab = 'oauth', opts = {}) {
           <li><b>Pick or create your WhatsApp Business Account</b><span>Choose the business, then the WhatsApp account and phone number.</span></li>
           <li><b>Done</b><span>The account and its numbers show up on the WhatsApp accounts and Phone numbers pages.</span></li>
         </ol>
-        ${cfg.oauthReady ? '' : `<div class="banner warn">${icon('alert')}<div><b>Facebook login isn't set up yet</b>
-          Add ${cfg.missing.map((k) => `<code>${k}</code>`).join(', ')} to the API's <code>backend/.env</code> (see <code>.env.example</code>).
-          Until then, use <a href="#" data-goto="manual">Enter details manually</a>.</div></div>`}
+        ${cfg.oauthReady ? '' : `<div class="banner warn">${icon('alert')}<div><b>Connecting with Facebook isn't available yet</b>
+          Use <a href="#" data-goto="manual">Enter details manually</a> for now, or contact Qunosis support.</div></div>`}
         <button class="btn fb-btn" id="cx-fb" ${cfg.oauthReady ? '' : 'disabled'}>${icon('fb')} Continue with Facebook</button>
         <p class="small muted cx-note" id="cx-fb-status">A Facebook window opens. Keep it open until you see “You're all set”.</p>
       </div>
