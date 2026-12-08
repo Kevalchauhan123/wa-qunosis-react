@@ -69,6 +69,13 @@ const server = http.createServer(async (req, res) => {
   }
   if (req.method !== 'GET' && req.method !== 'HEAD') return json(res, 405, { error: 'Method not allowed' });
 
+  // Old addresses (/login.html, /index.html …) → the clean URL, keeping ?query
+  const clean = Object.keys(PAGES).find((k) => `/${PAGES[k]}` === url.pathname);
+  if (clean) {
+    res.writeHead(301, { Location: clean + url.search, 'Cache-Control': 'no-cache', ...SECURITY });
+    return res.end();
+  }
+
   if (url.pathname === '/env.js' && API_BASE_URL) {
     const body = `window.__QUNOSIS_ENV__ = ${JSON.stringify({ apiBaseUrl: API_BASE_URL })};\n`;
     return send(res, 200, req.method === 'HEAD' ? undefined : body, MIME['.js'], { 'Cache-Control': 'no-store' });
