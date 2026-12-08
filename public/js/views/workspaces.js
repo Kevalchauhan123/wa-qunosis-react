@@ -76,8 +76,90 @@ export function mount(el) {
         ]);
       }
     },
+    onRowClick: (w) => details(rows.find((x) => x.id === w.id) || w),
   });
   load();
+}
+
+// ---------------------------------------------------------------------------
+// Details modal (click a row), same layout as WhatsApp accounts
+// ---------------------------------------------------------------------------
+const when = (s) => (s ? fmtDate(utc(s)) : '—');
+const copyable = (v) => (v ? `<span class="mono copy" data-copy="${esc(v)}" title="Copy">${esc(v)}</span>` : '—');
+const dl = (k, v) => `<dt>${k}</dt><dd>${v}</dd>`;
+const initials = (n) => String(n || '?').split(/\s+/).filter(Boolean).map((x) => x[0]).slice(0, 2).join('').toUpperCase();
+const STEP_NAMES = { profile: 'Company profile', whatsapp: 'Connect WhatsApp', team: 'Add the team' };
+const link = (url) => {
+  const href = /^https?:\/\//i.test(url) ? url : `https://${url}`;
+  return `<a href="${esc(href)}" target="_blank" rel="noopener noreferrer">${esc(url)}</a>`;
+};
+
+function details(w) {
+  const mine = currentUser()?.workspace?.id === w.id;
+  const c = w.counts || {};
+  const steps = Object.entries(w.steps || {});
+  const done = steps.filter(([, v]) => v).length;
+  const num = (v) => Number(v ?? 0).toLocaleString();
+  const body = `
+    ${w.status === 'suspended' ? `<div class="banner bad">${icon('lock')}<div><b>This workspace is suspended</b>Nobody in it can sign in.${w.suspendedReason ? ` Reason: ${esc(w.suspendedReason)}` : ''}</div></div>` : ''}
+    <div class="row" style="gap:12px;margin-bottom:14px">
+      <span class="avatar" style="background:var(--brand);border-radius:12px">${esc(initials(w.name))}</span>
+      <div class="grow" style="min-width:0"><div class="row" style="gap:6px"><b style="font-size:16px">${esc(w.name)}</b>${mine ? '<span class="pill plain">Yours</span>' : ''}</div>
+        <div class="small muted">${esc(w.industry || 'Industry not set')} · ${copyable(w.slug)}</div></div>
+      ${w.status === 'active' ? '<span class="pill ok">Active</span>' : '<span class="pill bad">Suspended</span>'}
+    </div>
+    <div class="detail-stats">
+      <div><div class="k">Team</div><div class="v">${num(c.users)}</div></div>
+      <div><div class="k">WhatsApp accounts</div><div class="v">${num(c.accounts)}</div></div>
+      <div><div class="k">Contacts</div><div class="v">${num(c.contacts)}</div></div>
+      <div><div class="k">Chats</div><div class="v">${num(c.conversations)}</div></div>
+    </div>
+
+    <div class="detail-h">Company</div>
+    <dl class="detail-grid">
+      ${dl('Company name', esc(w.name))}
+      ${dl('Industry', esc(w.industry || '—'))}
+      ${dl('Company size', w.companySize ? `${esc(w.companySize)} people` : '—')}
+      ${dl('Website', w.website ? link(w.website) : '—')}
+      ${dl('Phone', w.phone ? copyable(w.phone) : '—')}
+      ${dl('Country', esc(w.country || '—'))}
+      ${dl('Time zone', esc(w.timezone || '—'))}
+      ${dl('Address', w.address ? esc(w.address) : '—')}
+    </dl>
+
+    <div class="detail-h">Owner</div>
+    <dl class="detail-grid">
+      ${dl('Name', esc(w.owner?.name || '—'))}
+      ${dl('Email', w.owner?.email ? copyable(w.owner.email) : '—')}
+    </dl>
+
+    <div class="detail-h">Setup</div>
+    <dl class="detail-grid">
+      ${dl('Get started', w.onboarded ? `<span class="pill ok">Finished</span> <span class="small faint">${when(w.onboardedAt)}</span>` : `<span class="pill warn">${done}/${steps.length || 3} steps</span>`)}
+      ${steps.map(([k, v]) => dl(esc(STEP_NAMES[k] || k), v ? '<span class="pill ok">Done</span>' : '<span class="pill">Not yet</span>')).join('')}
+      ${dl('Terms accepted', w.termsAcceptedAt ? `${when(w.termsAcceptedAt)}${w.termsVersion ? ` <span class="small faint">version ${esc(w.termsVersion)}</span>` : ''}` : '<span class="pill">Not yet</span>')}
+      ${dl('Created', when(w.createdAt))}
+      ${dl('Qunosis ID', copyable(w.id))}
+    </dl>`;
+  const btn = (act, ic, label, cls = '') => `<button class="btn ${cls}" data-dact="${act}">${icon(ic)} ${label}</button>`;
+  modal({
+    title: 'Workspace',
+    wide: true,
+    body,
+    footer: `${mine ? '' : (w.status === 'active' ? btn('suspend', 'lock', 'Suspend', 'danger') : btn('activate', 'check', 'Reactivate'))}
+      ${w.owner?.email ? btn('email', 'copy', 'Copy owner email') : ''}
+      <button class="btn primary" data-close>Close</button>`,
+    onMount: (m, close) => {
+      m.querySelectorAll('[data-copy]').forEach((x) => x.addEventListener('click', () => copyText(x.dataset.copy)));
+      m.querySelectorAll('[data-dact]').forEach((b) => b.addEventListener('click', () => {
+        const act = b.dataset.dact;
+        if (act === 'email') { copyText(w.owner.email); return; }
+        close();
+        if (act === 'suspend') suspend(w);
+        if (act === 'activate') setStatus(w, 'active');
+      }));
+    },
+  });
 }
 
 export function unmount() { alive = false; list?.destroy(); list = null; }

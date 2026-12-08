@@ -1,5 +1,5 @@
 // Settings → Users: team members from the API (/v1/users).
-import { esc, toast, modal, icon } from '../core.js';
+import { esc, toast, modal, icon, copyText } from '../core.js';
 import { listPage, actionButtons, popupMenu, fmtDate } from '../ui/data-table.js';
 import { authFetch, can, currentUser } from '../auth.js';
 
@@ -89,8 +89,98 @@ export async function mount(el) {
       if (act === 'edit' && can('users.edit')) openUser(full);
       if (act === 'more') moreMenu(full, btn);
     },
+    onRowClick: (u) => details(rows.find((x) => x.id === u.id) || u),
   });
   load();
+}
+
+// ---------------------------------------------------------------------------
+// Details modal (click a row), same layout as WhatsApp accounts
+// ---------------------------------------------------------------------------
+const when = (s) => (s ? fmtDate(utc(s)) : '—');
+const copyable = (v) => (v ? `<span class="mono copy" data-copy="${esc(v)}" title="Copy">${esc(v)}</span>` : '—');
+const dl = (k, v) => `<dt>${k}</dt><dd>${v}</dd>`;
+const verified = (on) => (on ? '<span class="pill ok">Verified</span>' : '<span class="pill">Not verified</span>');
+const MODULE_NAMES = { users: 'Users', roles: 'Roles', accounts: 'WhatsApp accounts', phones: 'Phone numbers', templates: 'Templates', flows: 'Flows', chats: 'Chats', bots: 'Bots', contacts: 'Contacts', campaigns: 'Campaigns', analytics: 'Analytics', audit: 'Audit log', workspace: 'Company settings', quick_replies: 'Quick replies' };
+const ACTION_NAMES = { view: 'View', create: 'Create', edit: 'Edit', delete: 'Delete', send: 'Send', export: 'Export' };
+
+function permissionsHtml(u) {
+  if (u.role?.slug === 'platform_owner') return '<p class="small muted" style="margin:0">Platform Owner: can do everything, in every workspace.</p>';
+  const perms = roles.find((r) => r.id === u.role?.id)?.permissions;
+  if (!perms) return '<p class="small muted" style="margin:0">—</p>';
+  if (!perms.length) return '<p class="small muted" style="margin:0">This role has no permissions yet.</p>';
+  const by = {};
+  perms.forEach((p) => { const [m, a] = String(p).split('.'); (by[m] ||= []).push(a); });
+  return `<dl class="detail-grid">${Object.entries(by).sort(([a], [b]) => a.localeCompare(b)).map(([m, acts]) => dl(
+    esc(MODULE_NAMES[m] || m.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase())),
+    acts.map((a) => `<span class="pill plain">${esc(ACTION_NAMES[a] || a)}</span>`).join(' '),
+  )).join('')}</dl>`;
+}
+
+function details(u) {
+  const me = currentUser();
+  const isSelf = u.id === me?.id;
+  const role = roles.find((r) => r.id === u.role?.id);
+  const permCount = u.role?.slug === 'platform_owner' ? 'All' : (role?.permissions?.length ?? '—');
+  const body = `
+    ${u.status === 'disabled' ? `<div class="banner warn">${icon('lock')}<div><b>This user is disabled</b>They can't sign in until you activate them.</div></div>` : ''}
+    <div class="row" style="gap:12px;margin-bottom:14px">
+      <span class="avatar" style="background:${color(u.username)}">${esc(initials(u.name))}</span>
+      <div class="grow" style="min-width:0"><div class="row" style="gap:6px"><b style="font-size:16px">${esc(u.name)}</b>${isSelf ? '<span class="pill plain">You</span>' : ''}</div>
+        <div class="small muted">@${copyable(u.username)}</div></div>
+      <span class="pill ${STATUS_PILL[u.status] || 'plain'}">${STATUS[u.status] || esc(u.status)}</span>
+    </div>
+    <div class="detail-stats">
+      <div><div class="k">Role</div><div class="v" style="font-size:15px;margin-top:6px"><span class="pill ${u.role?.slug === 'platform_owner' ? 'brand' : 'plain'}">${esc(u.role?.name || 'No role')}</span></div></div>
+      <div><div class="k">Permissions</div><div class="v">${permCount}</div></div>
+      <div><div class="k">Last login</div><div class="v" style="font-size:14px;margin-top:6px">${u.last_login_at ? fmtDate(utc(u.last_login_at)) : 'Never'}</div></div>
+      <div><div class="k">Added</div><div class="v" style="font-size:14px;margin-top:6px">${when(u.created_at)}</div></div>
+    </div>
+
+    <div class="detail-h">Contact</div>
+    <dl class="detail-grid">
+      ${dl('Email', u.email ? `${copyable(u.email)} ${verified(u.email_verified)}` : '—')}
+      ${dl('Phone', u.phone ? `${copyable(`+${u.phone}`)} ${verified(u.phone_verified)}` : '—')}
+      ${dl('Time zone', esc(u.timezone || '—'))}
+      ${dl('Language', esc(u.locale || '—'))}
+    </dl>
+
+    <div class="detail-h">Account</div>
+    <dl class="detail-grid">
+      ${dl('Role', `${esc(u.role?.name || 'No role')}${role?.description ? `<div class="small muted">${esc(role.description)}</div>` : ''}`)}
+      ${dl('Workspace', esc(u.workspace?.name || '—'))}
+      ${dl('Status', `${STATUS[u.status] || esc(u.status)}<div class="small muted">${STATUS_HINT[u.status] || ''}</div>`)}
+      ${dl('Password', u.must_change_password ? '<span class="pill warn">Must change at next sign-in</span>' : 'Set by the user')}
+      ${dl('Last login', when(u.last_login_at))}
+      ${dl('Last active', when(u.last_active_at))}
+      ${dl('Added', when(u.created_at))}
+      ${dl('Last updated', when(u.updated_at))}
+      ${dl('Qunosis ID', copyable(u.id))}
+    </dl>
+
+    <div class="detail-h">What they can do</div>
+    ${permissionsHtml(u)}
+    <p class="small faint" style="margin:14px 0 0">Passwords are stored hashed and never shown.</p>`;
+  const btn = (act, ic, label, cls = '') => `<button class="btn ${cls}" data-dact="${act}">${icon(ic)} ${label}</button>`;
+  modal({
+    title: 'User',
+    wide: true,
+    body,
+    footer: `${can('users.delete') && !isSelf ? btn('delete', 'trash', 'Delete', 'danger') : ''}
+      ${can('users.edit') && !isSelf ? (u.status === 'disabled' ? btn('activate', 'check', 'Activate') : btn('disable', 'lock', 'Disable')) : ''}
+      ${can('users.edit') ? btn('edit', 'edit', 'Edit', 'primary') : '<button class="btn" data-close>Close</button>'}`,
+    onMount: (m, close) => {
+      m.querySelectorAll('[data-copy]').forEach((x) => x.addEventListener('click', () => copyText(x.dataset.copy)));
+      m.querySelectorAll('[data-dact]').forEach((b) => b.addEventListener('click', () => {
+        close();
+        const act = b.dataset.dact;
+        if (act === 'edit') openUser(u);
+        if (act === 'delete') confirmDelete(u);
+        if (act === 'disable') patch(u, { status: 'disabled' }, `${u.name} can no longer sign in`);
+        if (act === 'activate') patch(u, { status: 'active' }, `${u.name} is active`);
+      }));
+    },
+  });
 }
 
 export function unmount() { alive = false; list?.destroy(); list = null; }
