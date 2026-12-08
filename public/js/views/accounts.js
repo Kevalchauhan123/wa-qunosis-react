@@ -29,7 +29,7 @@ export async function mount(el) {
       list?.refresh();
       setSynced();
       const bad = rows.filter((a) => a.error);
-      if (bad.length) throw new Error(`${nameOf(bad[0])}: ${bad[0].hint || bad[0].message || 'could not reach this account'}`);
+      if (bad.length) throw new Error(`${nameOf(bad[0])}: ${bad[0].hint || (typeof bad[0].error === 'string' ? bad[0].error : '') || 'could not reach this account'}`);
       return `Synced ${rows.length} account${rows.length === 1 ? '' : 's'} from WhatsApp`;
     },
     getData: () => rows,

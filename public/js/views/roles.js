@@ -8,7 +8,8 @@ const ACTIONS = [['view', 'View'], ['create', 'Create'], ['edit', 'Edit'], ['del
 
 let list = null;
 let root;
-let alive = false;
+// Bumps on every mount/unmount; a load that started under another value stops (you left the page)
+let seq = 0;
 let rows = [];
 let groups = []; // [{ module, label, permissions: [{name, action, label}] }]
 let total = 0;
@@ -21,26 +22,27 @@ async function loadPermissions() {
 
 export async function mount(el, { params }) {
   root = el;
-  alive = true;
+  const me = ++seq;
   root.innerHTML = '<div class="page"><div class="card"><div class="card-b"><div class="skeleton" style="width:40%"></div><div class="skeleton" style="width:70%;margin-top:10px"></div></div></div></div>';
   try { await loadPermissions(); } catch (e) {
     root.innerHTML = page({ title: 'Roles & Permissions', body: `<div class="banner bad">${icon('alert')}<div><b>Could not load permissions</b> ${esc(e.message)}</div></div>` });
     return;
   }
-  if (!alive) return;
+  if (me !== seq) return;
   if (params[0] === 'edit' && params[1]) return mountEditor(Number(params[1]));
   return mountList();
 }
-export function unmount() { alive = false; list?.destroy(); list = null; }
+export function unmount() { seq++; list?.destroy(); list = null; }
 
 // ---------------------------------------------------------------------------
 // List
 // ---------------------------------------------------------------------------
 async function load() {
+  const me = seq;
   try { rows = await authFetch('/roles'); list?.setBanner(''); } catch (e) {
     list?.setBanner(`<div class="banner bad">${icon('alert')}<div><b>Could not load roles</b> ${esc(e.message)}</div></div>`);
   }
-  if (alive) list?.refresh();
+  if (me === seq) list?.refresh();
 }
 
 function mountList() {
@@ -125,12 +127,13 @@ function newRole() {
 // Editor: permission matrix, saved with an explicit button
 // ---------------------------------------------------------------------------
 async function mountEditor(id) {
+  const me = seq;
   let R;
   try { R = await authFetch(`/roles/${id}`); } catch (e) {
     root.innerHTML = page({ title: 'Role not found', back: { href: '#/roles', label: 'Back' }, body: `<div class="empty">${icon('key')}<h4>${esc(e.message)}</h4><a href="#/roles">Back to roles</a></div>` });
     return;
   }
-  if (!alive) return;
+  if (me !== seq) return;
   const locked = R.is_system || !can('roles.edit');
   const perms = new Set(R.permissions);
   let dirty = false;
@@ -208,7 +211,7 @@ async function mountEditor(id) {
   });
   // Warn before leaving with unsaved changes
   const guard = (e) => {
-    if (!dirty || !alive) { window.removeEventListener('beforeunload', guard); return; }
+    if (!dirty || me !== seq) { window.removeEventListener('beforeunload', guard); return; }
     e.preventDefault();
   };
   window.addEventListener('beforeunload', guard);

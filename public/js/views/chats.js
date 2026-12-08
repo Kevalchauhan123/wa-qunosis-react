@@ -23,6 +23,7 @@ let poll;
 let loaded = false;    // first load finished
 let loadError = null;
 let draft = null;      // a new chat you started that has no messages yet
+let mountSeq = 0;      // bumps on every mount/unmount, so a slow load stops if you left the page
 const onSent = () => refresh();
 const onPage = () => !!root?.querySelector(':scope > .chats');
 const onStatus = () => { if (onPage() && !ui.active) noThread(); };
@@ -108,8 +109,10 @@ async function loadEarlier(btn) {
   btn.innerHTML = '<span class="spinner"></span>';
   const msgs = root.querySelector('.msgs');
   const fromBottom = msgs.scrollHeight - msgs.scrollTop;
+  const forId = thread.id;
   try {
-    const d = await api(`/api/conversations/${thread.id}/messages?before=${encodeURIComponent(first.id)}&limit=100`);
+    const d = await api(`/api/conversations/${forId}/messages?before=${encodeURIComponent(first.id)}&limit=100`);
+    if (thread.id !== forId || !msgs.isConnected) return; // switched chats while loading
     thread.older = [...d.data, ...thread.older];
     thread.messages = [...d.data, ...thread.messages];
     thread.more = d.more;
@@ -240,10 +243,17 @@ function bindScroller(t) {
   btn.addEventListener('click', () => msgs.scrollTo({ top: msgs.scrollHeight, behavior: 'smooth' }));
 }
 
+// Phones show one pane at a time: the chat list, or the open chat (with a back button)
+function showThread(on) {
+  root?.querySelector('.chats')?.classList.toggle('show-thread', on);
+}
+
 function noThread() {
   const t = root.querySelector('.thread');
   const st = state.status;
   const noAccount = st && !st.account;
+  // On phones the list is useless when chats can't load or no WhatsApp is connected: show the message instead
+  showThread(!!loadError || !!noAccount);
   if (loadError) {
     t.innerHTML = emptyState({ icon: 'alert', title: 'Could not load chats', text: esc(loadError.message), actions: [{ label: 'Try again', icon: 'refresh', primary: true, attrs: 'data-retry' }] });
   } else if (noAccount) {
@@ -273,8 +283,12 @@ function renderThread() {
   if (!c) { ui.active = null; noThread(); return; }
   ui.active = c.id;
   const t = root.querySelector('.thread');
+  // Assign, close, labels and notes re-draw the chat: keep what you were typing in this chat
+  const typed = t.dataset.conv === c.id ? t.querySelector('.composer [name=text]')?.value : '';
+  t.dataset.conv = c.id;
   t.innerHTML = `
     <div class="thread-h">
+      <button class="btn ghost icon-btn thread-back" data-back title="Back to chats" aria-label="Back to chats">${icon('left')}</button>
       <div class="avatar" style="background:${c.color};width:38px;height:38px">${avatar(c, 17)}</div>
       <div class="grow"><div class="name">${esc(c.name)}</div>
         <div class="muted small">${esc(prettyPhone(c.phone))}${c.from?.display ? ` · via ${esc(c.from.display)}` : ''}</div></div>
@@ -291,6 +305,8 @@ function renderThread() {
   bindScroller(t);
   // Images change the height as they load: stay at the bottom
   msgs.querySelectorAll('img').forEach((img) => img.addEventListener('load', () => { if (msgs.scrollHeight - msgs.scrollTop - msgs.clientHeight < 400) msgs.scrollTop = msgs.scrollHeight; }, { once: true }));
+  t.querySelector('[data-back]').addEventListener('click', () => showThread(false));
+  if (typed) { const ta = t.querySelector('.composer [name=text]'); if (ta) ta.value = typed; }
   bindComposer(c);
   bindBot(t, c);
   bindInbox(t, c);
@@ -372,7 +388,7 @@ function notesPanel() {
   return `<aside class="notes-panel">
     <div class="np-h"><b>${icon('note')} Notes</b><span class="small muted">Only your team sees these</span><span class="grow"></span><button class="btn sm ghost icon-btn" data-np-close title="Close">${icon('x')}</button></div>
     <div class="np-list"><div class="empty-state compact"><span class="spinner"></span></div></div>
-    ${can('chats.view') ? `<div class="np-add"><textarea class="input" rows="2" maxlength="5000" placeholder="Write a note for your team…"></textarea><button class="btn sm primary" data-np-add>Add note</button></div>` : ''}
+    ${can('chats.edit') ? `<div class="np-add"><textarea class="input" rows="2" maxlength="5000" placeholder="Write a note for your team…"></textarea><button class="btn sm primary" data-np-add>Add note</button></div>` : ''}
   </aside>`;
 }
 
@@ -380,7 +396,8 @@ async function bindNotes(t, c) {
   const panel = t.querySelector('.notes-panel');
   panel.querySelector('[data-np-close]').addEventListener('click', () => { ui.notes = false; renderThread(); });
   const me = currentUser();
-  const mayDelete = (n) => n.user?.id === me?.id || ['workspace_owner', 'platform_owner'].includes(me?.role?.slug);
+  // The API needs chats.edit to add or delete notes
+  const mayDelete = (n) => can('chats.edit') && (n.user?.id === me?.id || ['workspace_owner', 'platform_owner'].includes(me?.role?.slug));
   const draw = () => {
     const list = panel.querySelector('.np-list');
     list.innerHTML = notes.items.length ? notes.items.map((n) => `<div class="np-note">
@@ -447,6 +464,7 @@ function newChat() {
         if (phone.length < 8 || phone.length > 15) { toast('Enter the full number with country code', 'bad'); return; }
         const existing = convs.find((x) => x.contact?.phone === phone);
         close();
+        showThread(true);
         if (existing) { open(existing.id); return; }
         const name = m.querySelector('[name=name]').value.trim();
         draft = { id: `new-${phone}`, draft: true, name: name || prettyPhone(phone), phone, color: colorFor(phone), unread: 0, last: '', lastAt: null, canSend: canMessage(phone), labels: [], status: 'open' };
@@ -532,12 +550,15 @@ async function bindComposer(c) {
   if (ui.tab === 'text') {
     const ta = el.querySelector('[name=text]');
     ta.focus();
+    let sending = false; // Enter pressed twice must not send the message twice
     const send = async () => {
       const text = ta.value.trim();
-      if (!text) return;
+      if (!text || sending) return;
+      sending = true;
       busy(true);
       try { await api('/api/send/text', { method: 'POST', body: { to: c.phone, text, from } }); ta.value = ''; }
       catch (e) { fail(e); }
+      sending = false;
       busy(false);
       afterSend(c);
     };
@@ -630,7 +651,7 @@ async function bindComposer(c) {
       try {
         const info = await flowInfo(f.id);
         if (!info.entryScreen) throw new Error('Could not read the entry screen of this flow');
-        await sendFlowMessage({ to: c.phone, flowId: f.id, flowName: f.name, status: f.status, screen: info.entryScreen,
+        await sendFlowMessage({ to: c.phone, from, flowId: f.id, flowName: f.name, status: f.status, screen: info.entryScreen,
           body: el.querySelector('[name=body]').value, cta: el.querySelector('[name=cta]').value, footer: 'Qunosis Connect' });
         toast('Flow sent', 'ok');
       } catch (e) { fail(e); }
@@ -709,6 +730,8 @@ async function markRead(c) {
 }
 
 export async function mount(el, { params = [] } = {}) {
+  const me = ++mountSeq;
+  const left = () => me !== mountSeq || !onPage();
   root = el;
   // #/chats/<conversation id> opens that chat; #/chats/phone:<number> opens (or starts) a chat with that number
   const wantPhone = params[0]?.startsWith('phone:') ? params[0].slice(6).replace(/\D/g, '') : null;
@@ -746,16 +769,20 @@ export async function mount(el, { params = [] } = {}) {
   el.querySelector('.conv-search [data-new]')?.addEventListener('click', newChat);
   el.querySelector('.convs').addEventListener('click', (e) => {
     const c = e.target.closest('.conv');
-    if (c) open(c.dataset.id);
+    if (!c) return;
+    showThread(true);
+    open(c.dataset.id);
   });
   loaded = false;
   if (!TABS.some(([k]) => k === ui.filter)) ui.filter = 'all';
   renderList();
   root.querySelector('.thread').innerHTML = '<div class="empty-state"><span class="spinner"></span></div>';
   await loadConversations();
+  if (left()) return;
   if (wantPhone) {
     let hit = convs.find((x) => x.contact?.phone === wantPhone);
     if (!hit) hit = (await api(`/api/conversations?q=${wantPhone}&per-page=5`).catch(() => ({ items: [] }))).items.find((x) => x.contact?.phone === wantPhone);
+    if (left()) return;
     if (hit) {
       if (!convs.some((x) => x.id === hit.id)) convs.unshift(hit);
       ui.active = hit.id;
@@ -766,8 +793,11 @@ export async function mount(el, { params = [] } = {}) {
     }
     history.replaceState(null, '', '#/chats');
   }
+  // A link to one chat opens it straight away on phones too
+  if (params[0]) showThread(true);
   const first = conversations()[0];
   await open(ui.active && conversations().some((c) => c.id === ui.active) ? ui.active : first?.id);
+  if (left()) return; // left Chats while loading: don't start the poll
   document.addEventListener('message-sent', onSent);
   document.addEventListener('status-changed', onStatus);
   // New messages and delivery ticks arrive by webhook: check every 10 s
@@ -776,6 +806,7 @@ export async function mount(el, { params = [] } = {}) {
 }
 
 export function unmount() {
+  mountSeq++;
   clearInterval(poll);
   poll = null;
   document.removeEventListener('message-sent', onSent);

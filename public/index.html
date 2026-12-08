@@ -21,8 +21,9 @@
       var t = localStorage.getItem('qunosis.theme');
       if (t !== 'light' && t !== 'dark') t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
       document.documentElement.dataset.theme = t;
+      // Phones get an off-canvas menu instead (app.js), so no collapsed rail there
       var c = localStorage.getItem('qunosis.sidebar');
-      if (c === 'collapsed' || (c === null && innerWidth < 900)) document.documentElement.classList.add('side-collapsed');
+      if (innerWidth > 760 && (c === 'collapsed' || (c === null && innerWidth < 900))) document.documentElement.classList.add('side-collapsed');
     })();
   </script>
   <script src="/env.js"></script>
@@ -50,6 +51,7 @@
       </header>
       <div class="content" id="view"></div>
     </main>
+    <div class="side-backdrop" id="side-backdrop" aria-hidden="true"></div>
   </div>
 
   <aside class="drawer" id="drawer">

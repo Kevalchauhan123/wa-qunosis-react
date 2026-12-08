@@ -275,7 +275,7 @@ function renderScreens() {
       ${m.screens.length > 1 ? `<button class="btn sm ghost danger" id="del-screen">${icon('trash')} Remove screen</button>` : ''}
     </div>
     <div class="card-b">
-      <div class="grid2" style="grid-template-columns:1fr 1fr 1fr">
+      <div class="grid2 m-stack" style="grid-template-columns:1fr 1fr 1fr">
         <label class="field"><span>Screen title</span><input class="input" data-sc="title" value="${esc(s.title)}"></label>
         <label class="field"><span>Screen ID</span><input class="input mono" data-sc="id" value="${esc(s.id)}"><small>Capital letters and _ only</small></label>
         <label class="field"><span>${b.screen === m.screens.length - 1 ? 'Submit button' : 'Next button'} <span class="faint">(max ${LIMITS.Footer.label})</span></span><input class="input" data-sc="footer" maxlength="35" value="${esc(s.footer)}"></label>
@@ -336,7 +336,7 @@ function validationFields(f) {
   return `
     <div class="full" style="border-top:1px dashed var(--line);padding-top:10px;margin-top:2px">
       <div class="small" style="font-weight:650;margin-bottom:8px">${icon('shield', 'width="13" height="13" style="vertical-align:-2px"')} Validation <span class="faint" style="font-weight:400">(checked on the phone before the customer can continue)</span></div>
-      <div class="fld-body" style="margin:0;grid-template-columns:1.4fr .6fr .6fr">
+      <div class="fld-body m-stack" style="margin:0;grid-template-columns:1.4fr .6fr .6fr">
         <label class="field"><span>Rule</span><select class="input" data-f="validation">${Object.entries(VALIDATION_PRESETS).map(([k, v]) => `<option value="${k}" ${k === key ? 'selected' : ''}>${esc(v.label)}</option>`).join('')}</select></label>
         <label class="field"><span>Min chars</span><input class="input" type="number" min="0" data-f="minChars" value="${esc(f.minChars ?? '')}"></label>
         <label class="field"><span>Max chars</span><input class="input" type="number" min="1" data-f="maxChars" value="${esc(f.maxChars ?? '')}"></label>
@@ -544,6 +544,15 @@ async function save(publish) {
     showSuccess(json);
     toast(b.flowStatus === 'PUBLISHED' ? 'Flow published' : 'Draft saved', 'ok');
   } catch (e) {
+    // The flow may have been created before a later step (upload, publish) failed: remember it,
+    // so trying again re-uploads to the same flow instead of creating another one on WhatsApp.
+    if (e.id && !b.flowId) {
+      b.flowId = e.id;
+      b.flowStatus = e.status && typeof e.status === 'string' ? e.status : 'DRAFT';
+      forgetFlowInfo(b.flowId);
+      state.flows = null;
+      persist();
+    }
     renderSave();
     const out2 = root.querySelector('#save-result');
     out2.innerHTML = `<div style="margin-top:12px">${errorBox(e, 'Could not save flow')}${e.localErrors ? metaErrorsHtml(e.localErrors) : ''}${e.validation_errors?.length ? metaErrorsHtml(e.validation_errors) : ''}</div>`;

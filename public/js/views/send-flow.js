@@ -14,10 +14,11 @@ export function windowNote() {
     Ask the customer to send any WhatsApp message (e.g. "hi") to your business number, then send the flow.</div></div>`;
 }
 
-export async function sendFlowMessage({ to, flowId, flowName, status, screen, header, body, footer, cta }) {
+export async function sendFlowMessage({ to, from, flowId, flowName, status, screen, header, body, footer, cta }) {
   return api('/api/send/flow', {
     method: 'POST',
-    body: { to, flowId, flowName, screen, header, body, footer, cta, mode: status === 'PUBLISHED' ? 'published' : 'draft' },
+    // from: the phone number to send from (a chat sends from the number it is on)
+    body: { to, from, flowId, flowName, screen, header, body, footer, cta, mode: status === 'PUBLISHED' ? 'published' : 'draft' },
   });
 }
 

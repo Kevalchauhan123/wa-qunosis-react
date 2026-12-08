@@ -73,5 +73,9 @@ body.auth {
 .auth-foot a { color: var(--ink-2); text-decoration: none; font-weight: 550; }
 .auth-foot a:hover { color: var(--brand); }
 .auth-foot i { font-style: normal; color: var(--faint); }
-@media (max-width: 480px) { .auth-card { padding: 24px 20px; } }
+@media (max-width: 480px) {
+  .auth-card { padding: 24px 20px; }
+  /* iOS zooms into fields with text under 16px */
+  .auth-card .input { font-size: 16px; }
+}
 .auth-err.info { background: var(--info-50, #eaf2fd); color: var(--info, #2f6fde); border-color: rgba(47, 111, 222, .25); }

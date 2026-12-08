@@ -72,6 +72,12 @@ export async function login(username, password) {
   return saveSession(d).user;
 }
 
+// The session ran out (or was signed out elsewhere) while the app is open: go to the login
+// page instead of leaving every page failing with "Not signed in".
+function sessionEnded() {
+  if (!location.pathname.startsWith('/login')) goToLogin('expired');
+}
+
 // One refresh at a time, even if many requests hit 401 together
 let refreshing = null;
 async function refresh() {
@@ -79,7 +85,7 @@ async function refresh() {
   if (!s?.refreshToken) throw new ApiError(401, 'Not signed in');
   refreshing ||= raw('/auth/refresh', { method: 'POST', body: { refresh_token: s.refreshToken } })
     .then(saveSession)
-    .catch((e) => { if (e.status === 401 || e.status === 422) clearSession(); throw e; })
+    .catch((e) => { if (e.status === 401 || e.status === 422) { clearSession(); sessionEnded(); } throw e; })
     .finally(() => { refreshing = null; });
   return refreshing;
 }

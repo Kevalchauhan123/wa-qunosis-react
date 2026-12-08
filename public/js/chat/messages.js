@@ -7,6 +7,9 @@ import { esc, icon, utc, prettyNumber, toast } from '../core.js';
 import { authBlob } from '../auth.js';
 
 const GROUP_MS = 3 * 60 * 1000;
+// Links from message data (media, buttons, ads) are only used when they are web links:
+// a saved "javascript:" link must never become something you can click.
+const webUrl = (u) => (typeof u === 'string' && /^https?:\/\//i.test(u.trim()) ? u.trim() : null);
 const MEDIA = ['image', 'video', 'audio', 'document', 'sticker'];
 
 // ---- Small helpers ----------------------------------------------------------
@@ -98,7 +101,7 @@ export function summary(m) {
 function mediaPart(m) {
   const p = m.payload || {};
   const part = p[m.type] || {};
-  const src = part.link ? esc(part.link) : null; // sent by us with a public link
+  const src = webUrl(part.link) ? esc(webUrl(part.link)) : null; // sent by us with a public link
   const caption = part.caption ? `<div class="txt cap">${formatText(part.caption)}</div>` : '';
   const id = esc(m.id);
   switch (m.type) {
@@ -150,14 +153,14 @@ function contactsPart(list) {
   }).join('');
 }
 
-const btnRow = (label, ic = 'reply', href = null) => (href
-  ? `<a class="b-btn" href="${esc(href)}" target="_blank" rel="noopener noreferrer">${icon(ic)}${esc(label)}</a>`
+const btnRow = (label, ic = 'reply', href = null) => (webUrl(href)
+  ? `<a class="b-btn" href="${esc(webUrl(href))}" target="_blank" rel="noopener noreferrer">${icon(ic)}${esc(label)}</a>`
   : `<span class="b-btn">${icon(ic)}${esc(label)}</span>`);
 
 function headerPart(h) {
   if (!h) return '';
   if (h.type === 'text' && h.text) return `<div class="hdr">${formatText(h.text)}</div>`;
-  const media = h[h.type];
+  const media = h[h.type] && webUrl(h[h.type].link) ? { ...h[h.type], link: webUrl(h[h.type].link) } : null;
   if (h.type === 'image' && media?.link) return `<div class="b-media img hdrimg"><img src="${esc(media.link)}" alt="" loading="lazy" data-zoom></div>`;
   if (h.type === 'video' && media?.link) return `<div class="b-media vid hdrimg"><video src="${esc(media.link)}" controls preload="metadata"></video></div>`;
   if (h.type === 'document' && media?.link) return `<div class="b-doc"><span class="b-ext">${esc(fileExt(media.filename, ''))}</span><div class="b-dname"><b>${esc(media.filename || 'Document')}</b></div><a class="b-dl" href="${esc(media.link)}" target="_blank" rel="noopener">${icon('download')}</a></div>`;
@@ -249,7 +252,7 @@ function forwardedPart(m) {
 function referralPart(m) {
   const r = m.payload?.referral;
   if (!r) return '';
-  return `<a class="b-ref" ${r.source_url ? `href="${esc(r.source_url)}" target="_blank" rel="noopener noreferrer"` : ''}>
+  return `<a class="b-ref" ${webUrl(r.source_url) ? `href="${esc(webUrl(r.source_url))}" target="_blank" rel="noopener noreferrer"` : ''}>
     <small>From ${esc(r.source_type || 'ad')}</small><b>${esc(r.headline || 'Ad')}</b>${r.body ? `<span>${esc(r.body)}</span>` : ''}</a>`;
 }
 

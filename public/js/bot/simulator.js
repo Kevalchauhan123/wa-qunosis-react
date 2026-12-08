@@ -76,7 +76,10 @@ export function createSimulator(box, { getBot: getEditorBot, onClose, onActive }
     box.querySelector('#sim-quick').classList.toggle('hidden', !q.length);
   }
   function graphChanged() { renderQuick(); }
-  function destroy() { setActive(null); }
+  let delayTimer = null;
+  let dead = false;
+  // Closing the test panel (or the editor) stops a pending Delay step
+  function destroy() { dead = true; clearTimeout(delayTimer); setActive(null); }
   function setActive(id) { sim.activeNode = otherBot ? null : id; onActive?.(); }
 
   const fill = (s) => String(s || '').replace(/\{\{\s*(\w+)\s*\}\}/g, (_, k) => (k in vars ? vars[k] : `{{${k}}}`));
@@ -250,7 +253,7 @@ export function createSimulator(box, { getBot: getEditorBot, onClose, onActive }
         typing.innerHTML = `<span></span><span></span><span></span><small>waiting ${esc(d.amount)} ${esc(d.unit)} (1 s in test)</small>`;
         msgs.append(typing);
         msgs.scrollTop = msgs.scrollHeight;
-        setTimeout(() => { typing.remove(); next(); }, 1000);
+        delayTimer = setTimeout(() => { if (dead || !typing.isConnected) return; typing.remove(); next(); }, 1000);
         return;
       }
       case 'set_var':

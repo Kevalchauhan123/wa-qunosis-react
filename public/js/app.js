@@ -16,6 +16,9 @@ import * as audit from './views/audit.js';
 import * as company from './views/company.js';
 import * as workspaces from './views/workspaces.js';
 import * as onboarding from './views/onboarding.js';
+import * as emails from './views/emails.js';
+import * as emailTemplates from './views/email-templates.js';
+import * as emailGateways from './views/email-gateways.js';
 import { openConnect } from './connect.js';
 import { verifySession, currentUser, can, logout, goToLogin, changePassword } from './auth.js';
 
@@ -38,6 +41,9 @@ const SECTIONS = [
   { key: 'company', label: 'Company', icon: 'briefcase', view: company, group: 'Settings', perm: 'workspace.view', sub: 'Your company profile and workspace details' },
   { key: 'audit', label: 'Audit log', icon: 'shield', view: audit, group: 'Settings', perm: 'audit.view', sub: 'Who did what, and when' },
   { key: 'workspaces', label: 'Workspaces', icon: 'briefcase', view: workspaces, group: 'Platform', platform: true, sub: 'Every customer company on Qunosis' },
+  { key: 'emails', label: 'Emails', icon: 'mail', view: emails, group: 'Platform', platform: true, sub: 'Every email the platform sends, and its status' },
+  { key: 'email-templates', label: 'Email templates', icon: 'template', view: emailTemplates, group: 'Platform', platform: true, sub: 'HTML emails with {{variables}}, used for notifications' },
+  { key: 'email-gateways', label: 'Email gateways', icon: 'server', view: emailGateways, group: 'Platform', platform: true, sub: 'Mail servers (SMTP) the platform sends email through' },
 ];
 const allowed = (s) => (s.platform ? isPlatform() : (!s.perm || can(s.perm)));
 const listed = (s) => allowed(s) && !s.hidden?.();
@@ -47,7 +53,7 @@ const NAV = [
   { label: 'Overview', items: ['onboarding', 'dashboard'] },
   { label: 'Messaging', items: ['chats', 'contacts', 'campaigns', 'bot', { key: 'library', label: 'Library', icon: 'file', children: ['templates', 'flows', 'quick-replies'] }] },
   { label: 'Setup', items: ['accounts', 'phones', { key: 'settings', label: 'Settings', icon: 'settings', children: ['company', 'users', 'roles', 'audit'] }] },
-  { label: 'Platform', items: ['workspaces'] },
+  { label: 'Platform', items: ['workspaces', { key: 'email', label: 'Email', icon: 'mail', children: ['emails', 'email-templates', 'email-gateways'] }] },
 ];
 
 const $ = (id) => document.getElementById(id);
@@ -80,6 +86,7 @@ function renderNav() {
 }
 
 async function route() {
+  if (root.classList.contains('nav-open')) setNavOpen(false);
   const first = SECTIONS.find(listed);
   const key = (location.hash.replace(/^#\/?/, '').split('/')[0]) || first?.key || 'chats';
   const s = SECTIONS.find((x) => x.key === key) || first || SECTIONS[0];
@@ -172,16 +179,40 @@ function initActivity() {
 }
 
 // ---- Sidebar collapse + theme ----
+// Desktop: the sidebar collapses to an icon rail (saved). Phones: it slides in over the page.
 const root = document.documentElement;
+const phone = matchMedia('(max-width: 760px)');
 function syncSideToggle() {
-  const collapsed = root.classList.contains('side-collapsed');
-  $('side-toggle').innerHTML = icon('sidebar');
-  $('side-toggle').title = `${collapsed ? 'Expand' : 'Collapse'} sidebar (Ctrl+B)`;
-  $('side-toggle').setAttribute('aria-expanded', String(!collapsed));
+  const btn = $('side-toggle');
+  btn.innerHTML = icon(phone.matches ? 'menu' : 'sidebar');
+  if (phone.matches) {
+    const open = root.classList.contains('nav-open');
+    btn.title = open ? 'Close menu' : 'Open menu';
+    btn.setAttribute('aria-expanded', String(open));
+  } else {
+    const collapsed = root.classList.contains('side-collapsed');
+    btn.title = `${collapsed ? 'Expand' : 'Collapse'} sidebar (Ctrl+B)`;
+    btn.setAttribute('aria-expanded', String(!collapsed));
+  }
+}
+function setNavOpen(open) {
+  root.classList.toggle('nav-open', open && phone.matches);
+  syncSideToggle();
 }
 function toggleSidebar() {
+  if (phone.matches) return setNavOpen(!root.classList.contains('nav-open'));
   root.classList.toggle('side-collapsed');
   localStorage.setItem('qunosis.sidebar', root.classList.contains('side-collapsed') ? 'collapsed' : 'expanded');
+  syncSideToggle();
+}
+// Switching between phone and desktop width: phones never use the icon rail
+function syncSideMode() {
+  if (phone.matches) root.classList.remove('side-collapsed');
+  else {
+    root.classList.remove('nav-open');
+    root.classList.toggle('side-collapsed', localStorage.getItem('qunosis.sidebar') === 'collapsed'
+      || (localStorage.getItem('qunosis.sidebar') === null && innerWidth < 900));
+  }
   syncSideToggle();
 }
 function syncThemeToggle() {
@@ -195,9 +226,16 @@ function toggleTheme() {
   syncThemeToggle();
 }
 function initShell() {
-  syncSideToggle();
+  syncSideMode();
   syncThemeToggle();
   $('side-toggle').addEventListener('click', toggleSidebar);
+  phone.addEventListener('change', syncSideMode);
+  $('side-backdrop').addEventListener('click', () => setNavOpen(false));
+  // Picking a page from the phone menu closes it
+  $('nav').addEventListener('click', (e) => { if (e.target.closest('a')) setNavOpen(false); });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && root.classList.contains('nav-open')) setNavOpen(false);
+  });
   $('theme-toggle').addEventListener('click', toggleTheme);
   $('wa-connect').innerHTML = `${icon('wa')}<span>Connect WhatsApp</span>`;
   $('wa-connect').addEventListener('click', () => openConnect());

@@ -17,6 +17,21 @@ const MAX_Z = 1.6;
 let S = null; // editor state for the mounted bot
 let seq = 0;
 
+// The graph comes from the API and ends up in HTML (ids in attributes, positions in styles).
+// Keep ids to safe characters and positions to numbers, so saved data can't inject markup.
+const safeId = (v) => String(v ?? '').replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 64);
+const num = (v, d = 0) => (Number.isFinite(Number(v)) ? Number(v) : d);
+function cleanGraph(bot) {
+  bot.nodes = (Array.isArray(bot.nodes) ? bot.nodes : []).filter((n) => n && NODE_TYPES[n.type])
+    .map((n) => ({ ...n, id: safeId(n.id), x: num(n.x), y: num(n.y), data: n.data && typeof n.data === 'object' ? n.data : {} }));
+  bot.edges = (Array.isArray(bot.edges) ? bot.edges : []).filter(Boolean)
+    .map((e) => ({ ...e, id: safeId(e.id), from: safeId(e.from), to: safeId(e.to), fromPort: String(e.fromPort ?? '') }));
+  return bot;
+}
+function cleanViewport(v) {
+  return { x: num(v?.x, 80), y: num(v?.y, 80), zoom: Math.min(MAX_Z, Math.max(MIN_Z, num(v?.zoom, 1))) };
+}
+
 export async function mountEditor(el, id) {
   const me = ++seq;
   el.innerHTML = '<div class="page"><div class="empty"><span class="spinner"></span> Loading bot…</div></div>';
@@ -31,7 +46,7 @@ export async function mountEditor(el, id) {
     return;
   }
   S = {
-    el, bot: JSON.parse(JSON.stringify(bot)), sel: null, drag: null, vp: { ...(bot.viewport || { x: 80, y: 80, zoom: 1 }) },
+    el, bot: cleanGraph(JSON.parse(JSON.stringify(bot))), sel: null, drag: null, vp: cleanViewport(bot.viewport),
     saveTimer: null, savedAt: bot.updatedAt, flows: null, panel: null, sim: null, listeners: [],
   };
 
@@ -113,6 +128,7 @@ export function unmountEditor() {
   if (!S) return;
   if (S.saveTimer) saveNow();
   S.listeners.forEach(([t, ev, fn, o]) => t.removeEventListener(ev, fn, o));
+  S.sim?.destroy(); // stop a test run that is still waiting on a Delay
   S = null;
 }
 
@@ -440,7 +456,15 @@ function renderEdges() {
   const labels = S.el.querySelector('#bs-labels');
   let paths = '';
   let lbl = '';
-  S.bot.edges = S.bot.edges.filter((e) => nodeById(e.from) && nodeById(e.to) && outputsOf(nodeById(e.from)).some((o) => o.id === e.fromPort));
+  // Drop connections to deleted nodes or removed buttons. A Template node's buttons come from
+  // the WhatsApp templates, which load later (or may fail to load): keep its connections until
+  // its template is known, or they would be deleted and saved without them.
+  S.bot.edges = S.bot.edges.filter((e) => {
+    const from = nodeById(e.from);
+    if (!from || !nodeById(e.to)) return false;
+    if (from.type === 'template' && from.data.templateId && !getTemplate(from.data.templateId)) return true;
+    return outputsOf(from).some((o) => o.id === e.fromPort);
+  });
   for (const e of S.bot.edges) {
     const a = portPos(e.from, e.fromPort, 'out');
     const b = portPos(e.to, null, 'in');
@@ -608,9 +632,10 @@ function nodeMenu(id, anchor) {
   m.className = 'ctx-menu';
   m.innerHTML = `<button data-a="edit">${icon('edit')} Edit</button><button data-a="dup">${icon('copy')} Duplicate <kbd>⌘D</kbd></button><button data-a="del" class="danger">${icon('trash')} Delete <kbd>Del</kbd></button>`;
   const r = anchor.getBoundingClientRect();
-  m.style.left = `${r.right - 170}px`;
-  m.style.top = `${r.bottom + 4}px`;
   document.body.append(m);
+  // Keep the menu on screen (small screens, nodes near an edge)
+  m.style.left = `${Math.max(8, Math.min(innerWidth - m.offsetWidth - 8, r.right - m.offsetWidth))}px`;
+  m.style.top = `${Math.max(8, r.bottom + 4 + m.offsetHeight > innerHeight ? r.top - m.offsetHeight - 4 : r.bottom + 4)}px`;
   const close = () => { m.remove(); document.removeEventListener('pointerdown', away, true); };
   const away = (e) => { if (!m.contains(e.target)) close(); };
   setTimeout(() => document.addEventListener('pointerdown', away, true), 0);

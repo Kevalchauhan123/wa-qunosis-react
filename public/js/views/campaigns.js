@@ -18,19 +18,21 @@ const n = (v) => Number(v || 0).toLocaleString();
 const BASE_FIELDS = [['first_name', 'First name'], ['name', 'Full name'], ['phone', 'Phone number'], ['email', 'Email']];
 const workerBanner = `<div class="banner warn">${icon('alert')}<div><b>Sending is paused</b>Scheduled and large campaigns will continue automatically when the background sender is back. If this doesn't clear in a few minutes, contact Qunosis support.</div></div>`;
 
-let alive = false;
+// Bumps on every mount/unmount. Each load remembers the value it started with and stops
+// if it changed (you opened another page, or another campaign, before it finished).
+let seq = 0;
 let list = null;
 let rows = [];
 let timer = null;
 
 export async function mount(el, { params = [] } = {}) {
-  alive = true;
+  const me = ++seq;
   const [id, sub] = params;
   if (id === 'new') return editor(el, null);
   if (id) {
     let c;
     try { c = await api(`/api/campaigns/${id}`); } catch (e) { el.innerHTML = page({ back: { href: '#/campaigns', label: 'Campaigns' }, title: 'Campaign', body: errorBox(e, 'Could not open the campaign') }); return null; }
-    if (!alive) return null;
+    if (me !== seq) return null;
     if (sub === 'edit' || (c.status === 'draft' && can('campaigns.edit'))) return editor(el, c);
     return report(el, c);
   }
@@ -38,7 +40,7 @@ export async function mount(el, { params = [] } = {}) {
 }
 
 export function unmount() {
-  alive = false;
+  seq++;
   clearInterval(timer);
   timer = null;
   list?.destroy();
@@ -48,6 +50,7 @@ export function unmount() {
 // ---- List --------------------------------------------------------------------
 
 async function loadList() {
+  const me = seq;
   try {
     const r = await api('/api/campaigns');
     rows = r.data;
@@ -56,7 +59,7 @@ async function loadList() {
   } catch (e) {
     list?.setBanner(errorBox(e, 'Could not load campaigns'));
   }
-  if (alive) list?.refresh();
+  if (me === seq) list?.refresh();
 }
 
 function listView(el) {
@@ -149,13 +152,14 @@ const bodyVars = (t) => [...new Set((comp(t, 'BODY')?.text || '').match(/\{\{\d+
 const headerFormat = (t) => (comp(t, 'HEADER')?.format || '').toUpperCase();
 
 async function editor(el, c) {
+  const me = seq;
   el.innerHTML = page({ back: { href: '#/campaigns', label: 'Campaigns' }, title: c ? esc(c.name) : 'New campaign', body: '<div class="card"><div class="card-b"><div class="skeleton" style="width:50%"></div></div></div>' });
   let accounts = [];
   let meta = { tags: [], fields: [] };
   try {
     [accounts, meta] = await Promise.all([api('/api/accounts').then((r) => r.data || []), api('/api/contacts/meta').catch(() => meta)]);
   } catch (e) { el.querySelector('.page-body').innerHTML = errorBox(e); return; }
-  if (!alive) return;
+  if (me !== seq) return;
   if (!accounts.length) {
     el.querySelector('.page-body').innerHTML = `<div class="banner warn">${icon('wa')}<div><b>Connect WhatsApp first</b>Campaigns are sent from a connected WhatsApp Business account. Use <b>Connect WhatsApp</b> at the top right.</div></div>`;
     return;
@@ -232,7 +236,7 @@ async function editor(el, c) {
       templates = (t.data || []).filter((x) => x.status === 'APPROVED');
       phones = (p.data || []).find((a) => a.account === st.account)?.numbers || [];
     } catch (e) { tSel.innerHTML = `<option value="">${esc(e.message)}</option>`; return; }
-    if (!alive) return;
+    if (me !== seq) return;
     $('[name=phone]').innerHTML = `<option value="">Default number</option>${phones.map((x) => `<option value="${esc(x.uuid)}" ${x.uuid === st.phone ? 'selected' : ''}>${esc(x.display_phone_number)}${x.verified_name ? ` · ${esc(x.verified_name)}` : ''}</option>`).join('')}`;
     const cur = st.template && templates.findIndex((x) => x.name === st.template.name && x.language === st.template.language);
     tSel.innerHTML = templates.length
@@ -439,6 +443,7 @@ async function editor(el, c) {
 // ---- Report ------------------------------------------------------------------
 
 async function report(el, c) {
+  const me = seq;
   let rFilter = '';
   let rPage = 1;
   const draw = () => {
@@ -494,7 +499,7 @@ async function report(el, c) {
     if (!box) return;
     try {
       const d = await api(`/api/campaigns/${c.id}/recipients?per-page=50&page=${rPage}${rFilter ? `&status=${rFilter}` : ''}`);
-      if (!alive || !box.isConnected) return;
+      if (me !== seq || !box.isConnected) return;
       const m = d._meta;
       box.innerHTML = d.items.length ? `<div class="table-scroll"><table class="tbl"><thead><tr><th>Contact</th><th>Status</th><th>Sent</th><th>Read</th><th>Problem</th><th></th></tr></thead><tbody>
         ${d.items.map((r) => `<tr><td><b>${esc(r.contact?.name || 'Deleted contact')}</b>${r.contact ? `<div class="small muted">+${esc(r.contact.phone)}</div>` : ''}</td>
@@ -527,7 +532,7 @@ async function report(el, c) {
       await api(`/api/campaigns/${c.id}/${what}`, { method: 'POST' });
       toast({ pause: 'Paused', resume: 'Sending again', cancel: 'Campaign cancelled' }[what], 'ok');
       c = await api(`/api/campaigns/${c.id}`);
-      if (alive) draw();
+      if (me === seq) draw();
     } catch (e) { toast(e.message, 'bad'); btn.disabled = false; }
   };
   draw();
@@ -536,7 +541,7 @@ async function report(el, c) {
     if (document.hidden || !['sending', 'scheduled'].includes(c.status)) return;
     try {
       const fresh = await api(`/api/campaigns/${c.id}`);
-      if (!alive) return;
+      if (me !== seq) return;
       const changed = JSON.stringify(fresh.stats) !== JSON.stringify(c.stats) || fresh.status !== c.status;
       c = fresh;
       if (changed) draw();

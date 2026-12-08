@@ -7,7 +7,29 @@ import { openConnect } from '../connect.js';
 import { can } from '../auth.js';
 
 const QUALITY = { GREEN: ['#1f9d55', 'High'], YELLOW: ['#c27c0e', 'Medium'], RED: ['#d23b3b', 'Low'], UNKNOWN: ['#9a9aa2', 'Unknown'] };
-const TIERS = { TIER_50: '50 / day', TIER_250: '250 / day', TIER_1K: '1K / day', TIER_10K: '10K / day', TIER_100K: '100K / day', TIER_UNLIMITED: 'Unlimited' };
+const QUALITY_HELP = {
+  GREEN: 'Customers are happy with your messages.',
+  YELLOW: 'Some customers blocked or reported your messages. Send fewer, more relevant messages.',
+  RED: 'Many customers blocked or reported your messages. Your messaging limit may go down.',
+  UNKNOWN: 'Meta has not rated this number yet. A rating comes once it has sent messages.',
+};
+// Messaging limit: how many different customers you can start a conversation with
+// (send a template to) in a rolling 24 hours. Meta now sets it per business portfolio.
+const TIERS = {
+  TIER_50: [50, '50'], TIER_250: [250, '250'], TIER_1K: [1000, '1,000'], TIER_2K: [2000, '2,000'], TIER_10K: [10000, '10,000'],
+  TIER_100K: [100000, '100,000'], TIER_UNLIMITED: [Infinity, 'Unlimited'], TIER_NOT_SET: [0, 'Not set yet'],
+};
+const LIMIT_HELP = 'How many different customers you can start a conversation with (send a template to) in 24 hours. Replies to customers who message you first don\'t count. Meta sets one limit for your whole business portfolio and raises it as you send good-quality messages.';
+const tierText = (t) => (TIERS[t] ? TIERS[t][1] : (t ? lower(t) : ''));
+const limitCell = (t) => {
+  if (!t) return '<span class="faint" title="Press Sync to read it from WhatsApp">—</span>';
+  const txt = tierText(t);
+  return `<span class="limit-cell" title="${esc(LIMIT_HELP)}"><b>${esc(txt)}</b>${TIERS[t] && t !== 'TIER_UNLIMITED' && t !== 'TIER_NOT_SET' ? '<span class="small faint"> customers / 24 h</span>' : ''}</span>`;
+};
+const qualityCell = (q) => {
+  const [color, label] = QUALITY[q] || QUALITY.UNKNOWN;
+  return `<span class="quality" title="${esc(QUALITY_HELP[q] || QUALITY_HELP.UNKNOWN)}"><i style="background:${color}"></i>${label}</span>`;
+};
 const lower = (s) => String(s || '').replace(/_/g, ' ').toLowerCase();
 
 let list = null;
@@ -44,6 +66,7 @@ export async function mount(el) {
     filters: [
       groups.length > 1 && { key: 'account', label: 'Account', options: accounts(), get: (n) => n.account },
       { key: 'quality', label: 'Quality', options: Object.entries(QUALITY).map(([k, [, l]]) => [k, l]), get: (n) => n.quality_rating || 'UNKNOWN' },
+      { key: 'limit', label: 'Messaging limit', options: Object.keys(TIERS).filter((t) => rows.some((n) => n.messaging_limit_tier === t)).map((t) => [t, tierText(t)]), get: (n) => n.messaging_limit_tier || '' },
       { key: 'sending', label: 'Sending number', options: [['true', 'Yes'], ['false', 'No']], get: (n) => !!n.isDefault },
     ].filter(Boolean),
     columns: [
@@ -53,20 +76,19 @@ export async function mount(el) {
         return `<div class="cell-2l"><div class="row" style="gap:6px"><b>${esc(n.display_phone_number || n.id)}</b>${pill}</div>
           <div class="small faint">${esc(lower(n.platform_type))}${n.is_official_business_account ? ' · ✓ Official business' : ''}</div></div>`;
       } },
+      { title: 'Quality rating', field: 'quality_rating', width: 140, formatter: (c) => qualityCell(c.getValue()),
+        sorter: (a, b) => ['RED', 'YELLOW', 'UNKNOWN', 'GREEN'].indexOf(a || 'UNKNOWN') - ['RED', 'YELLOW', 'UNKNOWN', 'GREEN'].indexOf(b || 'UNKNOWN') },
+      { title: 'Messaging limit', field: 'messaging_limit_tier', width: 190, formatter: (c) => limitCell(c.getValue()),
+        sorter: (a, b) => (TIERS[a]?.[0] ?? -1) - (TIERS[b]?.[0] ?? -1) },
       { title: 'Verified name', field: 'verified_name', minWidth: 170, widthGrow: 2, formatter: (c) => {
         const n = c.getRow().getData();
         return `<div class="cell-2l">${esc(n.verified_name || '—')}${n.name_status ? `<div class="small faint">Name ${esc(lower(n.name_status))}</div>` : ''}</div>`;
       } },
       { title: 'Account', field: 'accountName', minWidth: 160, widthGrow: 1, formatter: (c) => `<a href="#/accounts">${esc(c.getValue())}</a>` },
-      { title: 'Quality', field: 'quality_rating', width: 120, formatter: (c) => {
-        const [color, label] = QUALITY[c.getValue()] || QUALITY.UNKNOWN;
-        return `<span class="quality"><i style="background:${color}"></i>${label}</span>`;
-      } },
       { title: 'Status', field: 'status', width: 150, formatter: (c) => {
         const n = c.getRow().getData();
         return statusPill(n.status || n.code_verification_status);
       } },
-      { title: 'Messaging limit', field: 'messaging_limit_tier', width: 150, formatter: (c) => esc(TIERS[c.getValue()] || c.getValue() || '—') },
       { title: 'Phone number ID', field: 'id', width: 190, formatter: (c) => `<span class="mono small">${esc(c.getValue())}</span>` },
       { width: 150, actions: (n) => actionButtons([
         { act: 'copy', icon: 'copy', title: 'Copy phone number ID', kind: 'info' },
@@ -79,6 +101,7 @@ export async function mount(el) {
       if (act === 'default') makeDefault(n, btn);
       if (act === 'more') {
         popupMenu(btn, [
+          { label: 'Details', icon: 'eye', onClick: () => details(n) },
           { label: 'Copy phone number ID', icon: 'copy', onClick: () => copyText(n.id) },
           { label: 'Copy number', icon: 'copy', onClick: () => copyText((n.display_phone_number || '').replace(/\D/g, '')) },
           can('phones.edit') && !n.isDefault && { label: 'Use for sending', icon: 'send', onClick: () => makeDefault(n, btn) },
@@ -87,6 +110,7 @@ export async function mount(el) {
         ]);
       }
     },
+    onRowClick: (n) => details(n),
   });
   afterLoad();
   document.addEventListener('wa-connected', onConnected);
@@ -114,7 +138,7 @@ function afterLoad() {
   list?.setSynced(last || null);
   // Accounts Meta could not be read: say so above the table
   const bad = groups.filter((g) => g.error);
-  list?.setBanner(bad.length ? `<div class="banner warn">${icon('alert')}<div><b>Could not load numbers for ${bad.map((g) => esc(g.label || g.name || g.wabaId)).join(', ')}</b>${esc(bad[0].hint || bad[0].message || '')} Open <a href="#/accounts">WhatsApp accounts</a> to reconnect.</div></div>` : '');
+  list?.setBanner(bad.length ? `<div class="banner warn">${icon('alert')}<div><b>Could not load numbers for ${bad.map((g) => esc(g.label || g.name || g.wabaId)).join(', ')}</b>${esc(bad[0].hint || (typeof bad[0].error === 'string' ? bad[0].error : '') || '')} Open <a href="#/accounts">WhatsApp accounts</a> to reconnect.</div></div>` : '');
 }
 
 async function reload() {
@@ -156,5 +180,30 @@ function registerNumber(n) {
       });
       setTimeout(() => el.querySelector('[name=pin]').focus(), 0);
     },
+  });
+}
+
+// Click a row: the number's limit, rating and status, with what each one means
+function details(n) {
+  const dl = (k, v) => `<dt>${k}</dt><dd>${v}</dd>`;
+  const q = n.quality_rating || 'UNKNOWN';
+  modal({
+    title: n.display_phone_number || 'Phone number',
+    body: `
+      <div class="phone-kpis">
+        <div class="phone-kpi"><span class="small muted">Messaging limit</span>${n.messaging_limit_tier ? `<b>${esc(tierText(n.messaging_limit_tier))}</b>${TIERS[n.messaging_limit_tier] && !['TIER_UNLIMITED', 'TIER_NOT_SET'].includes(n.messaging_limit_tier) ? '<span class="small muted">customers / 24 h</span>' : ''}` : '<b class="faint">—</b><span class="small muted">Press Sync to read it</span>'}</div>
+        <div class="phone-kpi"><span class="small muted">Quality rating</span><b>${qualityCell(q)}</b></div>
+      </div>
+      <p class="small muted" style="margin:0 0 6px">${esc(LIMIT_HELP)}</p>
+      <p class="small muted" style="margin:0 0 14px">${esc(QUALITY_HELP[q] || QUALITY_HELP.UNKNOWN)}</p>
+      <dl class="detail-grid">
+        ${dl('Verified name', `${esc(n.verified_name || '—')}${n.name_status ? ` <span class="small faint">(${esc(lower(n.name_status))})</span>` : ''}`)}
+        ${dl('Status', statusPill(n.status || n.code_verification_status))}
+        ${dl('Throughput', n.throughput?.level ? `${esc(lower(n.throughput.level))} <span class="small faint">(messages per second)</span>` : '—')}
+        ${dl('Account', esc(n.accountName))}
+        ${dl('Sending number', n.isDefault ? 'Yes' : 'No')}
+        ${dl('Phone number ID', `<span class="mono small">${esc(n.id)}</span>`)}
+      </dl>`,
+    footer: '<button class="btn" data-close>Close</button>',
   });
 }

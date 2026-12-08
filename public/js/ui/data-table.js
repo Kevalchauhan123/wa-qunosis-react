@@ -22,7 +22,7 @@ export function popupMenu(anchor, items) {
   const left = Math.min(window.innerWidth - m.offsetWidth - 8, r.right - m.offsetWidth);
   const top = r.bottom + 4 + m.offsetHeight > window.innerHeight ? r.top - m.offsetHeight - 4 : r.bottom + 4;
   m.style.left = `${Math.max(8, left)}px`;
-  m.style.top = `${top}px`;
+  m.style.top = `${Math.max(8, top)}px`;
   const close = () => { m.remove(); document.removeEventListener('pointerdown', away, true); };
   const away = (e) => { if (!m.contains(e.target)) close(); };
   setTimeout(() => document.addEventListener('pointerdown', away, true), 0);
@@ -96,7 +96,7 @@ export function listPage(el, opts) {
   };
 
   const columns = opts.columns.map((c) => (c.actions ? {
-    title: '', field: c.field || 'id', width: c.width || 170, headerSort: false, hozAlign: 'right', cssClass: 'cell-actions',
+    title: '', field: c.field || 'id', width: c.width || 170, minWidth: c.width || 170, headerSort: false, hozAlign: 'right', cssClass: 'cell-actions',
     formatter: (cell) => c.actions(cell.getRow().getData()),
     cellClick: (e, cell) => {
       const btn = e.target.closest('[data-act]');
@@ -113,14 +113,15 @@ export function listPage(el, opts) {
     pagination: true,
     paginationSize: PAGE_SIZES[0],
     initialSort: opts.initialSort || [{ column: 'updatedAt', dir: 'desc' }],
-    columnDefaults: { headerSortTristate: false, resizable: false, vertAlign: 'middle' },
+    // Phones: columns keep a readable width and the table scrolls sideways instead of squashing them
+    columnDefaults: { headerSortTristate: false, resizable: false, vertAlign: 'middle', ...(matchMedia('(max-width: 760px)').matches ? { minWidth: 120 } : {}) },
     // selectable: checkboxes pick rows (clicking a row still opens it)
     ...(opts.selectable ? { selectableRows: 'highlight' } : {}),
     columns: [opts.selectable
-      ? { formatter: 'rowSelection', titleFormatter: 'rowSelection', titleFormatterParams: { rowRange: 'active' }, width: 48, headerSort: false, hozAlign: 'center', headerHozAlign: 'center', cssClass: 'cell-select',
+      ? { formatter: 'rowSelection', titleFormatter: 'rowSelection', titleFormatterParams: { rowRange: 'active' }, width: 48, minWidth: 48, headerSort: false, hozAlign: 'center', headerHozAlign: 'center', cssClass: 'cell-select',
         // the whole cell toggles, not just the small box
         cellClick: (e, cell) => { if (e.target.tagName !== 'INPUT') cell.getRow().toggleSelect(); } }
-      : { title: '#', formatter: 'rownum', width: 60, headerSort: false }, ...columns],
+      : { title: '#', formatter: 'rownum', width: 60, minWidth: 60, headerSort: false }, ...columns],
   });
   if (opts.selectable) table.on('rowSelectionChanged', () => opts.onSelect?.(table.getSelectedData()));
   table.on('cellClick', (e, cell) => {
@@ -174,9 +175,10 @@ export function listPage(el, opts) {
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') { input.value = ''; q = ''; refresh(); input.blur(); closeSearch(); }
   });
-  // Buttons inside the empty state
-  el.addEventListener('click', (e) => {
-    if (e.target.closest('[data-empty-new]')) opts.onNew(e.target.closest('[data-empty-new]'));
+  // Buttons inside the empty state. Bound to this page's own element: `el` is the shared
+  // #view container, so a listener there would outlive the page and fire on other pages.
+  el.querySelector('.page').addEventListener('click', (e) => {
+    if (e.target.closest('[data-empty-new]')) opts.onNew?.(e.target.closest('[data-empty-new]'));
     else if (e.target.closest('[data-empty-clear]')) {
       q = ''; $('[data-q]').value = ''; closeSearch();
       Object.values(filterState).forEach((x) => x.clear());
