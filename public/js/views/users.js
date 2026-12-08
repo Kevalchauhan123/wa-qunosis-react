@@ -128,9 +128,15 @@ function openUser(u = null) {
   const me = currentUser();
   const meOwner = me?.role?.slug === 'platform_owner';
   const isSelf = u && u.id === me?.id;
-  // Only Platform Owners can give the Platform Owner role
-  const pickable = roles.filter((r) => r.slug !== 'platform_owner' || meOwner || u?.role?.id === r.id);
-  const defaultRole = u?.role?.id || (roles.find((r) => r.slug === 'agent') || roles.find((r) => r.slug === 'customer') || pickable[0])?.id;
+  // Only Platform Owners can give the Platform Owner role. Customer / Partner are not offered:
+  // people added here join this workspace and see its data. Customers get their own workspace.
+  const RETIRED = ['customer', 'partner'];
+  const pickable = roles.filter((r) => u?.role?.id === r.id || ((r.slug !== 'platform_owner' || meOwner) && !RETIRED.includes(r.slug)));
+  const defaultRole = u?.role?.id || (roles.find((r) => r.slug === 'agent') || pickable[0])?.id;
+  const teamNote = meOwner && !u
+    ? `<div class="banner info">${icon('info')}<div>People you add here join <b>your own workspace</b> and can see its chats, contacts and accounts.
+        To add a customer company, use <a href="#/workspaces">Workspaces → New workspace</a>: they get their own private workspace.</div></div>`
+    : '';
   const verifySel = (name, on) => `<select class="combo-sel" name="${name}_verified" data-on="${on ? 1 : 0}" aria-label="${name} status">
       ${Object.entries(VERIFY).reverse().map(([k, l]) => `<option value="${k}" ${Number(k) === (on ? 1 : 0) ? 'selected' : ''}>${l}</option>`).join('')}
     </select>`;
@@ -143,6 +149,7 @@ function openUser(u = null) {
     title: u ? `Edit ${u.name}` : 'Add user',
     wide: true,
     body: `
+      ${teamNote}
       <div class="grid2">
         ${field('name', 'Full name <i class="req">*</i>', `maxlength="120" value="${esc(u?.name || '')}" placeholder="e.g. Priya Shah" autocomplete="off"`)}
         ${field('username', 'Username <i class="req">*</i>', `maxlength="60" value="${esc(u?.username || '')}" placeholder="e.g. priyashah" autocomplete="off" spellcheck="false"`, 'Lowercase letters, numbers, dot, dash or underscore.')}
