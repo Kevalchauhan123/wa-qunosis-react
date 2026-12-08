@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Qunosis Connect</title>
+  <link rel="icon" type="image/png" href="/assets/logo.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/vendor/tabulator.css" />
+  <link rel="stylesheet" href="/css/app.css" />
+  <script>
+    // Apply saved theme and sidebar state before first paint (no flash).
+    (function () {
+      // Not signed in: go to the login page before anything renders
+      if (!localStorage.getItem('qunosis.session')) {
+        var next = location.pathname + location.search + location.hash;
+        location.replace('/login' + (next && next !== '/' ? '?next=' + encodeURIComponent(next) : ''));
+        return;
+      }
+      var t = localStorage.getItem('qunosis.theme');
+      if (t !== 'light' && t !== 'dark') t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+      document.documentElement.dataset.theme = t;
+      var c = localStorage.getItem('qunosis.sidebar');
+      if (c === 'collapsed' || (c === null && innerWidth < 900)) document.documentElement.classList.add('side-collapsed');
+    })();
+  </script>
+  <script src="/env.js"></script>
+</head>
+<body>
+  <div class="app">
+    <aside class="side">
+      <div class="brand">
+        <img src="/assets/logo.png" alt="Qunosis" />
+        <div><b>Qunosis Connect</b><small>WhatsApp Business Platform</small></div>
+      </div>
+      <nav class="nav" id="nav"></nav>
+      <div class="side-foot" id="side-foot"></div>
+    </aside>
+    <main class="main">
+      <header class="topbar">
+        <button class="btn ghost icon-btn" id="side-toggle" title="Collapse sidebar (Ctrl+B)" aria-label="Toggle sidebar"></button>
+        <nav class="crumbs" aria-label="Breadcrumb"><span id="page-group">Messaging</span><span class="sep">/</span><h1 id="page-title">Chats</h1></nav>
+        <div class="spacer"></div>
+        <div id="token-chip"></div>
+        <button class="btn wa-btn" id="wa-connect" title="Connect a WhatsApp Business Account"></button>
+        <button class="btn round-icon" id="theme-toggle" aria-label="Toggle theme"></button>
+        <button class="btn round-icon" id="activity-btn" title="API activity" aria-label="API activity"></button>
+        <div class="user-menu-wrap"><button class="user-btn" id="user-btn" aria-haspopup="menu" aria-expanded="false"></button></div>
+      </header>
+      <div class="content" id="view"></div>
+    </main>
+  </div>
+
+  <aside class="drawer" id="drawer">
+    <div class="drawer-h">
+      <h3>API activity</h3>
+      <span class="muted small">Graph API calls made by the server. The token is never logged.</span>
+      <div class="grow"></div>
+      <button class="btn sm" id="activity-clear">Clear</button>
+      <button class="btn sm ghost icon-btn" id="activity-close" title="Close">✕</button>
+    </div>
+    <div class="drawer-b" id="activity-list"></div>
+  </aside>
+
+  <div class="toasts" id="toasts"></div>
+  <script type="module" src="/js/app.js"></script>
+</body>
+</html>

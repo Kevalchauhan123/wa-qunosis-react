@@ -1,0 +1,22 @@
+{
+  "name": "qunosis-connect-frontend",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Qunosis Connect - web app (static ES modules). Talks to the Qunosis API at API_BASE_URL.",
+  "type": "module",
+  "scripts": {
+    "dev": "node --env-file-if-exists=.env server.js --dev",
+    "build": "node --env-file-if-exists=.env scripts/build.js",
+    "start": "node --env-file-if-exists=.env server.js",
+    "lint": "node scripts/lint.js",
+    "check": "node scripts/check-flows.js",
+    "test": "npm run lint && npm run check",
+    "postinstall": "node scripts/copy-vendor.js"
+  },
+  "engines": {
+    "node": ">=22.9"
+  },
+  "dependencies": {
+    "tabulator-tables": "^6.7.1"
+  }
+}
