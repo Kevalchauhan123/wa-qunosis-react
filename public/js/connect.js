@@ -133,6 +133,19 @@ export async function openConnect(startTab = 'oauth', opts = {}) {
           status.textContent = e.message;
           return;
         }
+        // Facebook ties the code to the address its popup returns to (its own "xd_arbiter" page,
+        // not this site). Note that address so the server can send back exactly the same one.
+        let dialogRedirect = '';
+        const realOpen = window.open;
+        const openSpy = function openSpy(url, ...rest) {
+          try {
+            const u = new URL(String(url), location.href);
+            if (/facebook\.com$/.test(u.hostname) && u.pathname.endsWith('/dialog/oauth')) dialogRedirect = u.searchParams.get('redirect_uri') || '';
+          } catch { /* not a URL we care about */ }
+          return realOpen.call(window, url, ...rest);
+        };
+        window.open = openSpy;
+        setTimeout(() => { if (window.open === openSpy) window.open = realOpen; }, 3000);
         window.FB.login((resp) => {
           (async () => {
             const code = resp?.authResponse?.code;
@@ -145,7 +158,7 @@ export async function openConnect(startTab = 'oauth', opts = {}) {
             // The popup's FINISH message can land just after the login callback
             for (let i = 0; i < 15 && !session.wabaId; i += 1) await new Promise((r) => setTimeout(r, 100)); // eslint-disable-line no-await-in-loop
             try {
-              const { connection } = await api('/api/connect/oauth', { method: 'POST', body: { code, wabaId: session.wabaId, phoneNumberId: session.phoneNumberId, redirectUri: `${location.origin}${location.pathname}` } });
+              const { connection } = await api('/api/connect/oauth', { method: 'POST', body: { code, wabaId: session.wabaId, phoneNumberId: session.phoneNumberId, redirectUri: dialogRedirect || null, pageUri: `${location.origin}${location.pathname}` } });
               finish();
               close();
               done(connection);
