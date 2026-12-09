@@ -6,7 +6,8 @@
 import { api, page, esc, icon, toast, modal, utc, errorBox } from '../core.js';
 import { listPage, actionButtons, popupMenu, fmtDate } from '../ui/data-table.js';
 import { can } from '../auth.js';
-import { showErrors, field } from '../ui/forms.js';
+import { showErrors, field, toCsv, download } from '../ui/forms.js';
+import { readSheet, detectColumns, SHEET_ACCEPT, looksLikePhone, digits } from '../ui/sheet.js';
 
 const STATUS = {
   draft: ['Draft', 'info'], scheduled: ['Scheduled', 'warn'], sending: ['Sending', 'ok'], paused: ['Paused', 'warn'],
@@ -115,6 +116,7 @@ function listView(el) {
 }
 
 function audienceText(a) {
+  if (a?.list && a.tags?.length) return `Uploaded list: ${a.list.name || a.tags[0]}${a.list.count ? ` (${n(a.list.count)})` : ''}`;
   if (!a || a.all || !a.tags?.length) return 'All contacts';
   return `Tagged ${a.tags.join(a.match === 'all' ? ' + ' : ' or ')}`;
 }
@@ -200,7 +202,8 @@ async function editor(el, c) {
         </div></div>
 
         <div class="card"><div class="card-h"><h3>3. Audience</h3></div><div class="card-b">
-          <div class="seg" data-aud><button data-a="all">All contacts</button><button data-a="tags">Contacts with tags</button></div>
+          <div class="seg" data-aud><button data-a="all">All contacts</button><button data-a="tags">Contacts with tags</button><button data-a="upload">${icon('upload')} Upload numbers</button></div>
+          <div data-upload-box class="hidden" style="margin-top:12px"></div>
           <div data-tags-box class="hidden" style="margin-top:12px">
             ${meta.tags.length ? `<div class="tag-pick">${meta.tags.map((t) => `<label class="chk tag-chk"><input type="checkbox" value="${esc(t.name)}" ${st.audience.tags?.includes(t.name) ? 'checked' : ''}> ${esc(t.name)} <span class="faint">${t.count}</span></label>`).join('')}</div>
               <div class="row small" style="margin-top:10px">Contacts must have <select class="input sm" name="match" style="width:auto"><option value="any" ${st.audience.match !== 'all' ? 'selected' : ''}>any of these tags</option><option value="all" ${st.audience.match === 'all' ? 'selected' : ''}>all of these tags</option></select></div>`
@@ -321,17 +324,24 @@ async function editor(el, c) {
   };
 
   // ---- audience
-  const audience = () => ({
-    all: el.querySelector('[data-aud] .active')?.dataset.a !== 'tags',
-    tags: [...el.querySelectorAll('.tag-chk input:checked')].map((x) => x.value),
-    match: $('[name=match]')?.value || 'any',
-  });
+  // "Upload numbers": the sheet's numbers are saved as contacts with a list tag; the campaign goes to that tag
+  let list = st.audience.list && st.audience.tags?.length ? { tag: st.audience.tags[0], name: st.audience.list.name, count: st.audience.list.count } : null;
+  const mode = () => el.querySelector('[data-aud] .active')?.dataset.a || 'all';
+  const audience = () => (mode() === 'upload'
+    ? { all: false, tags: list ? [list.tag] : [], match: 'any', list: list ? { name: list.name, count: list.count } : null }
+    : {
+      all: mode() !== 'tags',
+      tags: [...el.querySelectorAll('.tag-chk input:checked')].map((x) => x.value),
+      match: $('[name=match]')?.value || 'any',
+      list: null,
+    });
   let estT;
   const estimate = () => {
     clearTimeout(estT);
     estT = setTimeout(async () => {
       const a = audience();
       const box = $('[data-est]');
+      if (mode() === 'upload' && !list) { box.innerHTML = `<span class="muted">${icon('info')} Upload a sheet with mobile numbers.</span>`; return; }
       if (!a.all && !a.tags.length) { box.innerHTML = `<span class="muted">${icon('info')} Pick at least one tag.</span>`; return; }
       box.innerHTML = '<span class="spinner"></span>';
       try {
@@ -341,14 +351,135 @@ async function editor(el, c) {
       } catch (e) { box.textContent = e.message; }
     }, 250);
   };
-  const setAud = (mode) => {
-    el.querySelectorAll('[data-aud] button').forEach((b) => b.classList.toggle('active', b.dataset.a === mode));
-    $('[data-tags-box]').classList.toggle('hidden', mode !== 'tags');
+  const setAud = (m) => {
+    el.querySelectorAll('[data-aud] button').forEach((b) => b.classList.toggle('active', b.dataset.a === m));
+    $('[data-tags-box]').classList.toggle('hidden', m !== 'tags');
+    $('[data-upload-box]').classList.toggle('hidden', m !== 'upload');
+    if (m === 'upload') drawUpload();
     estimate();
   };
-  el.querySelector('[data-aud]').addEventListener('click', (e) => { const b = e.target.closest('[data-a]'); if (b) setAud(b.dataset.a); });
+
+  // ---- upload numbers (Excel / CSV)
+  let sheet = null; // { file, cols }
+  const fieldKey = (h) => h.toLowerCase().replace(/[^a-z0-9_]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40);
+  const drawUpload = () => {
+    const box = $('[data-upload-box]');
+    if (list && !sheet) {
+      box.innerHTML = `<div class="upl-done">${icon('check')}<div><b>${esc(list.name || list.tag)}</b><span class="small muted">${n(list.count)} number${list.count === 1 ? '' : 's'} ready · saved as contacts tagged <code>${esc(list.tag)}</code></span></div>
+        ${editable ? '<button type="button" class="btn sm" data-upl-replace>Use another file</button>' : ''}</div>`;
+      box.querySelector('[data-upl-replace]')?.addEventListener('click', () => { list = null; drawUpload(); estimate(); });
+      return;
+    }
+    if (!sheet) {
+      box.innerHTML = `<label class="upl-drop ${editable ? '' : 'disabled'}"><input type="file" accept="${SHEET_ACCEPT}" hidden ${editable ? '' : 'disabled'}>
+          ${icon('upload')}<b>Drop an Excel or CSV file here, or click to choose</b>
+          <span class="small muted">.xlsx or .csv · one mobile number per row, with country code (10-digit numbers get +91)</span></label>
+        <p class="small muted" style="margin:8px 0 0">Other columns, like name or city, are saved on the contact and can fill the template's variables. <a href="#" data-upl-sample>Download a sample</a></p>`;
+      const input = box.querySelector('input[type=file]');
+      const drop = box.querySelector('.upl-drop');
+      input.addEventListener('change', () => input.files[0] && openFile(input.files[0]));
+      drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('over'); });
+      drop.addEventListener('dragleave', () => drop.classList.remove('over'));
+      drop.addEventListener('drop', (e) => { e.preventDefault(); drop.classList.remove('over'); if (editable && e.dataTransfer.files[0]) openFile(e.dataTransfer.files[0]); });
+      box.querySelector('[data-upl-sample]').addEventListener('click', (e) => {
+        e.preventDefault();
+        download('campaign-numbers-sample.csv', toCsv([['phone', 'name', 'city'], ['919876543210', 'Riya Shah', 'Ahmedabad'], ['9123456789', 'Amit Patel', 'Surat']]));
+      });
+      return;
+    }
+    const { cols } = sheet;
+    const phoneCol = Number(box.querySelector('[name=upl-phone]')?.value ?? cols.phone);
+    const nameCol = Number(box.querySelector('[name=upl-name]')?.value ?? cols.name);
+    const seen = new Set();
+    let valid = 0;
+    let bad = 0;
+    let dup = 0;
+    cols.body.forEach((r) => {
+      const d = digits(r[phoneCol]);
+      if (!looksLikePhone(r[phoneCol])) { bad += 1; return; }
+      const k = d.length === 10 ? `91${d}` : d;
+      if (seen.has(k)) { dup += 1; return; }
+      seen.add(k);
+      valid += 1;
+    });
+    const extra = cols.headers.map((h, i) => [h, i]).filter(([, i]) => i !== phoneCol && i !== nameCol);
+    const opt = (sel, none) => `${none ? `<option value="-1" ${sel < 0 ? 'selected' : ''}>None</option>` : ''}${cols.headers.map((h, i) => `<option value="${i}" ${i === sel ? 'selected' : ''}>${esc(h)}</option>`).join('')}`;
+    box.innerHTML = `<div class="upl-sheet">
+      <div class="row" style="gap:8px;flex-wrap:wrap"><b style="flex:1;min-width:0;overflow-wrap:anywhere">${icon('file')} ${esc(sheet.file.name)}</b><span class="small muted">${n(cols.body.length)} row${cols.body.length === 1 ? '' : 's'}</span><button type="button" class="btn sm ghost" data-upl-cancel>Choose another file</button></div>
+      <div class="grid2" style="margin-top:10px">
+        ${field('upl-phone', 'Mobile number column', `<select class="input" name="upl-phone">${opt(phoneCol, false)}</select>`)}
+        ${field('upl-name', 'Name column', `<select class="input" name="upl-name">${opt(nameCol, true)}</select>`)}
+      </div>
+      <div class="upl-counts"><span class="ok"><b>${n(valid)}</b> numbers</span>${bad ? `<span class="bad"><b>${n(bad)}</b> not a number</span>` : ''}${dup ? `<span><b>${n(dup)}</b> duplicates</span>` : ''}</div>
+      ${extra.length ? `<p class="small muted" style="margin:8px 0">Also saved on each contact: ${extra.map(([h]) => `<code>${esc(fieldKey(h) || h)}</code>`).join(' ')}</p>` : ''}
+      <div class="upl-table"><table><thead><tr>${cols.headers.map((h, i) => `<th class="${i === phoneCol ? 'is-phone' : ''}">${esc(h)}</th>`).join('')}</tr></thead>
+        <tbody>${cols.body.slice(0, 5).map((r) => `<tr>${cols.headers.map((_, i) => `<td class="${i === phoneCol ? (looksLikePhone(r[i]) ? 'is-phone' : 'is-bad') : ''}">${esc(r[i] || '')}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
+      <div class="row" style="gap:10px;margin-top:12px;flex-wrap:wrap"><button type="button" class="btn primary" data-upl-go ${valid ? '' : 'disabled'}>${icon('upload')} Use ${n(valid)} number${valid === 1 ? '' : 's'}</button><span class="small muted" data-upl-status></span></div>
+    </div>`;
+    box.querySelector('[data-upl-cancel]').addEventListener('click', () => { sheet = null; drawUpload(); });
+    box.querySelectorAll('select').forEach((x) => x.addEventListener('change', drawUpload));
+    box.querySelector('[data-upl-go]').addEventListener('click', (e) => sendSheet(e.currentTarget, phoneCol, nameCol, extra));
+  };
+  const openFile = async (file) => {
+    const box = $('[data-upload-box]');
+    box.innerHTML = '<div class="small muted"><span class="spinner"></span> Reading the file…</div>';
+    try {
+      const rows = await readSheet(file);
+      if (!rows.length) throw new Error('The file is empty.');
+      sheet = { file, cols: detectColumns(rows) };
+      if (!sheet.cols.body.length) throw new Error('The file has a header row but no numbers.');
+    } catch (e) {
+      sheet = null;
+      drawUpload();
+      box.insertAdjacentHTML('afterbegin', `<div class="banner bad">${icon('alert')}<div><b>Could not read ${esc(file.name)}</b>${esc(e.message)}</div></div>`);
+      return;
+    }
+    drawUpload();
+  };
+  const sendSheet = async (btn, phoneCol, nameCol, extra) => {
+    const status = $('[data-upload-box] [data-upl-status]');
+    const rows = sheet.cols.body.map((r, i) => {
+      const o = { phone: r[phoneCol] || '', _row: i + (sheet.cols.hasHeader ? 2 : 1) };
+      if (nameCol >= 0) o.name = r[nameCol] || '';
+      extra.forEach(([h, j]) => { if (r[j]) o[fieldKey(h) || `column_${j + 1}`] = r[j]; });
+      return o;
+    });
+    const CHUNK = 5000;
+    btn.disabled = true;
+    let tag = null;
+    const sum = { added: 0, updated: 0, invalid: 0, duplicates: 0, optedOut: 0, invalidRows: [], total: 0 };
+    try {
+      for (let i = 0; i < rows.length; i += CHUNK) {
+        status.innerHTML = `<span class="spinner"></span> Saving ${n(Math.min(i + CHUNK, rows.length))} of ${n(rows.length)}…`;
+        // eslint-disable-next-line no-await-in-loop
+        const r = await api('/api/campaigns/upload-numbers', { method: 'POST', body: { account: st.account, name: sheet.file.name, tag, rows: rows.slice(i, i + CHUNK) } });
+        tag = r.tag;
+        ['added', 'updated', 'invalid', 'duplicates', 'optedOut'].forEach((k) => { sum[k] += r[k]; });
+        sum.invalidRows.push(...r.invalidRows);
+        sum.total = r.total;
+      }
+    } catch (e) {
+      status.textContent = e.message;
+      btn.disabled = false;
+      return;
+    }
+    list = { tag, name: sheet.file.name, count: sum.total };
+    // New columns can fill template variables straight away
+    extra.forEach(([h]) => { const k = fieldKey(h); if (k && !fields.some(([f]) => f === k)) fields.push([k, k.replace(/_/g, ' ')]); });
+    st.variables = readVars();
+    drawVars();
+    sheet = null;
+    drawUpload();
+    const notes = [`${n(sum.added)} new contact${sum.added === 1 ? '' : 's'}`, sum.updated && `${n(sum.updated)} already contacts`, sum.invalid && `${n(sum.invalid)} not valid`,
+      sum.duplicates && `${n(sum.duplicates)} duplicates`, sum.optedOut && `${n(sum.optedOut)} opted out (left out)`].filter(Boolean).join(' · ');
+    $('[data-upload-box]').insertAdjacentHTML('beforeend', `<p class="small muted" style="margin:8px 0 0">${notes}${sum.invalidRows.length ? `<br><span style="color:var(--warn)">Not valid: ${sum.invalidRows.slice(0, 8).map((x) => `row ${x.row} (${esc(x.value || 'empty')})`).join(', ')}${sum.invalid > 8 ? '…' : ''}</span>` : ''}</p>`);
+    toast(`${n(sum.total)} numbers ready for this campaign`, 'ok');
+    estimate();
+  };
+
+  el.querySelector('[data-aud]').addEventListener('click', (e) => { const b = e.target.closest('[data-a]'); if (b && !(b.dataset.a === 'upload' && !editable && !list)) setAud(b.dataset.a); });
   $('[data-tags-box]').addEventListener('change', estimate);
-  setAud(st.audience.all || !st.audience.tags?.length ? 'all' : 'tags');
+  setAud(list ? 'upload' : (st.audience.all || !st.audience.tags?.length ? 'all' : 'tags'));
 
   // ---- events
   $('[name=account]').addEventListener('change', (e) => { st.account = e.target.value; st.phone = ''; loadAccount(); estimate(); });

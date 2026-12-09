@@ -46,6 +46,11 @@
         <div id="token-chip"></div>
         <button class="btn wa-btn" id="wa-connect" title="Connect a WhatsApp Business Account"></button>
         <button class="btn round-icon" id="theme-toggle" aria-label="Toggle theme"></button>
+        <div class="notif-wrap"><button class="btn round-icon" id="notif-btn" title="Notifications" aria-label="Notifications" aria-haspopup="true" aria-expanded="false"></button>
+          <div class="notif-panel hidden" id="notif-panel" role="dialog" aria-label="Notifications">
+            <div class="notif-h"><h3>Notifications</h3><button class="btn sm ghost" id="notif-readall" type="button">Mark all read</button></div>
+            <div class="notif-list" id="notif-list"></div>
+          </div></div>
         <button class="btn round-icon" id="activity-btn" title="API activity" aria-label="API activity"></button>
         <div class="user-menu-wrap"><button class="user-btn" id="user-btn" aria-haspopup="menu" aria-expanded="false"></button></div>
       </header>

@@ -19,6 +19,9 @@ import * as onboarding from './views/onboarding.js';
 import * as emails from './views/emails.js';
 import * as emailTemplates from './views/email-templates.js';
 import * as emailGateways from './views/email-gateways.js';
+import * as notifications from './views/notifications.js';
+import * as jobs from './views/jobs.js';
+import { initBell } from './bell.js';
 import { openConnect } from './connect.js';
 import { verifySession, currentUser, can, logout, goToLogin, changePassword } from './auth.js';
 
@@ -44,6 +47,8 @@ const SECTIONS = [
   { key: 'emails', label: 'Emails', icon: 'mail', view: emails, group: 'Platform', platform: true, sub: 'Every email the platform sends, and its status' },
   { key: 'email-templates', label: 'Email templates', icon: 'template', view: emailTemplates, group: 'Platform', platform: true, sub: 'HTML emails with {{variables}}, used for notifications' },
   { key: 'email-gateways', label: 'Email gateways', icon: 'server', view: emailGateways, group: 'Platform', platform: true, sub: 'Mail servers (SMTP) the platform sends email through' },
+  { key: 'notifications', label: 'Notifications', icon: 'bell', view: notifications, group: 'Platform', platform: true, sub: 'Tell people in the app when something happens' },
+  { key: 'jobs', label: 'Jobs', icon: 'clock', view: jobs, group: 'Platform', platform: true, sub: 'Background jobs on the server: running, last run and history' },
 ];
 const allowed = (s) => (s.platform ? isPlatform() : (!s.perm || can(s.perm)));
 const listed = (s) => allowed(s) && !s.hidden?.();
@@ -53,7 +58,7 @@ const NAV = [
   { label: 'Overview', items: ['onboarding', 'dashboard'] },
   { label: 'Messaging', items: ['chats', 'contacts', 'campaigns', 'bot', { key: 'library', label: 'Library', icon: 'file', children: ['templates', 'flows', 'quick-replies'] }] },
   { label: 'Setup', items: ['accounts', 'phones', { key: 'settings', label: 'Settings', icon: 'settings', children: ['company', 'users', 'roles', 'audit'] }] },
-  { label: 'Platform', items: ['workspaces', { key: 'email', label: 'Email', icon: 'mail', children: ['emails', 'email-templates', 'email-gateways'] }] },
+  { label: 'Platform', items: ['workspaces', 'notifications', 'jobs', { key: 'email', label: 'Email', icon: 'mail', children: ['emails', 'email-templates', 'email-gateways'] }] },
 ];
 
 const $ = (id) => document.getElementById(id);
@@ -361,6 +366,7 @@ $('user-btn').addEventListener('click', openUserMenu);
 renderNav();
 initShell();
 initActivity();
+initBell();
 window.addEventListener('hashchange', route);
 refreshStatus(); // don't block the first render on the token check
 renderActivity();

@@ -618,7 +618,8 @@ pre.json { margin: 0; background: #1d1d1f; color: #e8e6e3; padding: 14px; border
 .step-h .badge.then { background: var(--ok-50); color: var(--ok); }
 .connector { width: 2px; height: 22px; background: var(--line-strong); margin: 0 auto; }
 .seg { display: inline-flex; background: var(--line-2); border-radius: 9px; padding: 3px; gap: 2px; flex-wrap: wrap; }
-.seg button { border: 0; background: transparent; padding: 5px 11px; border-radius: 7px; font-weight: 600; font-size: 12.5px; cursor: pointer; color: var(--muted); }
+.seg button { border: 0; background: transparent; padding: 5px 11px; border-radius: 7px; font-weight: 600; font-size: 12.5px; cursor: pointer; color: var(--muted); display: inline-flex; align-items: center; gap: 6px; }
+.seg button svg { width: 14px; height: 14px; flex: none; }
 .seg button.active { background: var(--panel); color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,.08); }
 .sim { background: var(--wa-bg); border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 6px; min-height: 120px; }
 
@@ -1661,3 +1662,69 @@ details > summary.small { cursor: pointer; }
 .phone-kpi > b { font-size: 18px; }
 .phone-kpi .quality { font-size: 15px; }
 @media (max-width: 480px) { .phone-kpis { grid-template-columns: 1fr; } }
+
+/* ---- Notifications: bell panel, items, admin editor ---- */
+.notif-wrap { position: relative; }
+.notif-panel { position: absolute; right: -8px; top: calc(100% + 8px); width: 380px; max-height: min(560px, calc(100vh - 90px)); display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 16px 40px rgba(0,0,0,.14); z-index: 60; overflow: hidden; }
+.notif-h { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--line-2); }
+.notif-h h3 { flex: 1; font-size: 15px; }
+.notif-list { overflow: auto; padding: 6px; display: flex; flex-direction: column; gap: 2px; }
+.notif-empty { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 36px 20px; text-align: center; color: var(--muted); }
+.notif-empty svg { width: 28px; height: 28px; color: var(--faint); }
+.notif-more { align-self: center; margin: 6px 0; }
+.ntf-item { display: flex; gap: 10px; width: 100%; padding: 10px; border: 0; border-radius: 10px; background: transparent; text-align: left; color: var(--ink); font: inherit; cursor: pointer; }
+.ntf-item:hover { background: var(--line-2); }
+.ntf-item.unread { background: var(--brand-50); }
+.ntf-dot { flex: none; width: 8px; height: 8px; margin-top: 6px; border-radius: 50%; background: transparent; }
+.ntf-item.unread .ntf-dot { background: var(--info); }
+.ntf-item.unread.lvl-ok .ntf-dot { background: var(--ok); }
+.ntf-item.unread.lvl-warn .ntf-dot { background: var(--warn); }
+.ntf-item.unread.lvl-bad .ntf-dot { background: var(--bad); }
+.ntf-txt { display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: 13px; overflow-wrap: anywhere; }
+.ntf-txt b { font-weight: 600; }
+.ntf-txt > span:not(.small) { color: var(--muted); }
+.ntf-edit { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 20px; align-items: start; }
+.ntf-side { position: sticky; top: 0; }
+.ntf-preview { border: 1px solid var(--line); border-radius: 12px; padding: 6px; background: var(--panel); }
+.ntf-preview .ntf-item { cursor: default; }
+.ntf-vars { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.ntf-var { font-family: var(--mono); font-size: 12px; }
+.ntf-checks { display: flex; flex-wrap: wrap; gap: 8px 16px; }
+.ntf-people { display: flex; flex-direction: column; gap: 6px; max-height: 160px; overflow: auto; padding: 8px 10px; margin-top: 6px; border: 1px solid var(--line); border-radius: 10px; }
+@media (max-width: 900px) { .ntf-edit { grid-template-columns: minmax(0, 1fr); } .ntf-side { position: static; order: -1; } }
+@media (max-width: 640px) {
+  .notif-panel { position: fixed; left: 8px; right: 8px; top: 60px; width: auto; }
+}
+
+/* Jobs: run history in the details popup */
+.job-runs { max-height: 340px; overflow: auto; border: 1px solid var(--line); border-radius: 10px; }
+.job-runs table { width: 100%; border-collapse: collapse; }
+.job-runs th { position: sticky; top: 0; background: var(--panel-2); text-align: left; font-size: 12px; font-weight: 600; color: var(--muted); padding: 8px 10px; border-bottom: 1px solid var(--line); }
+.job-runs td { padding: 8px 10px; border-bottom: 1px solid var(--line-2); vertical-align: top; overflow-wrap: anywhere; }
+.job-runs tr:last-child td { border-bottom: 0; }
+
+/* Campaigns: upload numbers from Excel / CSV */
+.upl-drop { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 26px 16px; border: 2px dashed var(--line); border-radius: 12px; background: var(--panel-2); text-align: center; cursor: pointer; transition: border-color .15s, background .15s; }
+.upl-drop:hover, .upl-drop.over { border-color: var(--brand); background: var(--brand-50); }
+.upl-drop.disabled { cursor: not-allowed; opacity: .6; }
+.upl-drop svg { width: 26px; height: 26px; color: var(--brand); }
+.upl-sheet { border: 1px solid var(--line); border-radius: 12px; padding: 14px; }
+.upl-counts { display: flex; flex-wrap: wrap; gap: 8px; }
+.upl-counts span { padding: 4px 10px; border-radius: 8px; background: var(--line-2); font-size: 12.5px; color: var(--muted); }
+.upl-counts span b { color: var(--ink); }
+.upl-counts .ok b { color: var(--ok); }
+.upl-counts .bad b { color: var(--bad); }
+.upl-table { margin-top: 10px; max-width: 100%; overflow: auto; border: 1px solid var(--line-2); border-radius: 8px; }
+.upl-table table { border-collapse: collapse; font-size: 12.5px; min-width: 100%; }
+.upl-table th, .upl-table td { padding: 6px 10px; border-bottom: 1px solid var(--line-2); text-align: left; white-space: nowrap; max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+.upl-table th { background: var(--panel-2); font-weight: 600; color: var(--muted); }
+.upl-table .is-phone { background: var(--ok-50); }
+.upl-table td.is-bad { background: var(--bad-50); }
+.upl-done { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--ok-50); }
+.upl-done > svg { width: 20px; height: 20px; color: var(--ok); flex: none; }
+.upl-done > div { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+
+/* Safety net: an icon inside a button, link or text with no size rule of its own stays text-sized
+   instead of filling the whole box. :where() keeps this at zero specificity, so every existing
+   icon rule still wins. */
+:where(button, a, label, summary, p, li, b, td, th) > :where(svg) { width: 1.15em; height: 1.15em; flex: none; vertical-align: -0.2em; }
